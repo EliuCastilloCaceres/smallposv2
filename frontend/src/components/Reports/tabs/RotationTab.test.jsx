@@ -1,14 +1,16 @@
 // src/components/Reports/tabs/RotationTab.test.jsx
 // Pestaña Rotación de inventario con la API simulada (spec 10, T3 y T4).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../../../services/api'
 import RotationTab from './RotationTab'
+import { scanCode, scanMode } from '../../Common/scanner/CameraScanButton'
 
 let isCentralAdmin = false
 let permissions = []
 
 vi.mock('../../../services/api', () => ({ default: { get: vi.fn() } }))
+vi.mock('../../Common/scanner/CameraScanButton')
 vi.mock('../../../context/UserContext', () => ({
   useUser: () => ({ isCentralAdmin, hasPermission: (module, action) => permissions.includes(`${module}.${action}`) }),
 }))
@@ -419,5 +421,30 @@ describe('RotationTab', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(rotationCalls()).toHaveLength(before)
     })
+  })
+})
+
+// Escáner con cámara en el buscador (spec 17, T3): una lectura, y el código
+// se busca de inmediato, sin el retraso de la búsqueda mientras se escribe
+describe('RotationTab camera scan', () => {
+  beforeEach(() => {
+    isCentralAdmin = false
+    permissions = ['reports.rotation', 'products.update']
+    api.get.mockReset()
+    mockApi()
+  })
+
+  it('uses the single-read mode', async () => {
+    await renderTab()
+    expect(screen.getByRole('button', { name: 'Escanear con la cámara' })).toBeInTheDocument()
+    expect(scanMode()).toBe(false)
+  })
+
+  it('writes the code in the search box and searches right away', async () => {
+    await renderTab()
+    await act(async () => { await scanCode('7501055300') })
+    expect(screen.getByRole('searchbox', { name: 'Buscar' })).toHaveValue('7501055300')
+    expect(lastParams().get('search')).toBe('7501055300')
+    expect(lastParams().get('page')).toBe('1')
   })
 })

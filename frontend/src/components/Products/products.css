@@ -361,6 +361,9 @@
 }
 .prd-variants__header span { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--prd-muted); }
 .prd-variant-row { display: grid; grid-template-columns: 1fr 1fr 80px 32px; gap: 8px; align-items: center; }
+/* SKU de la variante con el botón de cámara (spec 17): ocupa también la
+   columna de 80 px, que la fila no usa, para que el campo no quede angosto */
+.prd-variant-sku { grid-column: span 2; }
 .prd-variant-remove {
   display: flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; border: 1.5px solid var(--prd-border);

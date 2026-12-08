@@ -14,6 +14,8 @@ import PaymentModal          from './modals/PaymentModal'
 import LayawayModal          from './modals/LayawayModal'
 import CreditModal           from './modals/CreditModal'
 import OutOfStockModal       from './modals/OutOfStockModal'
+import CameraScanButton from '../Common/scanner/CameraScanButton'
+import { findSkuMatch, scanAdded, scanNotFound, scanSearchFailed } from '../Common/scanner/skuMatch'
 import api from '../../services/api'
 import './pos.css'
 
@@ -208,7 +210,12 @@ const SaleScreen = () => {
   // setTimeout(0) para que corra después de que React termine de re-renderizar
   // (importante cuando el add viene de cerrar un modal, ej. VariantPicker u
   // OutOfStockModal).
-  const focusSearch = () => setTimeout(() => searchInputRef.current?.focus(), 0)
+  // Con la vista de cámara abierta no se enfoca: abriría el teclado debajo
+  // (specs/17-escaner-con-camara.md).
+  const focusSearch = () => setTimeout(() => {
+    if (document.querySelector('.cam-scanner')) return
+    searchInputRef.current?.focus()
+  }, 0)
 
   // [NUEVO] Recuperación de foco del buscador. En vez de un listener global
   // de "click" (que obliga a andar excluyendo manualmente cada botón/tarjeta
@@ -237,6 +244,7 @@ const SaleScreen = () => {
     if (!document.hasFocus()) return // alt-tab / devtools: no pelear por el foco
     setTimeout(() => {
       if (document.querySelector('.pos-overlay')) return // hay un modal abierto — que maneje su propio foco
+      if (document.querySelector('.cam-scanner')) return // vista de cámara abierta (spec 17)
       searchInputRef.current?.focus()
     }, 0)
   }
@@ -445,6 +453,51 @@ const SaleScreen = () => {
     setShowDropdown(true)
   }
 
+  // Código leído con la cámara (specs/17-escaner-con-camara.md, requisito 13):
+  // mismas reglas que Enter, en modo continuo. Si el producto se agrega, la
+  // cámara sigue leyendo; si la pantalla pide elegir variante o confirmar un
+  // producto agotado, la vista se cierra y la pantalla sigue como con Enter.
+  const handleCameraScan = async (code) => {
+    if (!branchId) return { close: true }
+    let raw
+    try {
+      const { data } = await fetchMergedCatalog({ branchId, search: code, page: 1, limit: 8 })
+      raw = data
+    } catch {
+      return scanSearchFailed()
+    }
+
+    const match = findSkuMatch(raw, code)
+    if (!match) return scanNotFound(code)
+
+    if (match.kind === 'parent') {
+      setSearch(code)
+      searchRef.current = code
+      if (isMobile) {
+        setDropdownItems(raw.flatMap(flatten))
+        setShowDropdown(true)
+      } else {
+        setVariantTarget(match.product)
+      }
+      return { close: true }
+    }
+
+    const { product, variant } = match
+    const stock = variant ? variant.quantity : product.total_stock
+    const name  = variant ? `${product.name} — ${variant.label}` : product.name
+    // Con la cámara abierta no se ve el carrito: si ya tiene todo el stock,
+    // el carrito no sube la cantidad (igual que con Enter) y se avisa
+    const key    = variant ? variant.variant_id : product.product_id
+    const inCart = cart.items.find(i => (i.variant_id ?? i.product_id) === key)
+    if (Number(stock) > 0 && inCart && inCart.quantity >= Number(stock)) {
+      return { message: `No hay más existencias de ${name}`, tone: 'error' }
+    }
+    if (variant) handleAddVariant(product, variant)
+    else handleAddSimple(product)
+    if (Number(stock) <= 0) return { close: true } // abre "producto agotado"
+    return scanAdded(name)
+  }
+
   // ── Chequeo de stock antes de agregar: si es 0, abre el modal de
   // "producto agotado" en vez de agregarlo silenciosamente. ──
   const tryAddItem = (payload) => {
@@ -571,6 +624,7 @@ const SaleScreen = () => {
         <div className="pos-main-panel">
       {/* ── Buscador (siempre visible, único modo de agregar en móvil) ── */}
       <div className="pos-search-wrap">
+        <div className="cam-search-row">
         <div className="pos-search">
           <i className="bi bi-upc-scan pos-search__icon" />
           <input
@@ -590,6 +644,8 @@ const SaleScreen = () => {
               <i className="bi bi-x" />
             </button>
           )}
+        </div>
+        <CameraScanButton continuous onScan={handleCameraScan} />
         </div>
 
         {showDropdown && dropdownItems.length > 0 && (

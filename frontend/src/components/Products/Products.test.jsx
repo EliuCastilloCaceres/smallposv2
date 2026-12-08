@@ -1,15 +1,17 @@
 // src/components/Products/Products.test.jsx
 // Costo, margen y filtro de costo en la tabla de Productos (spec 06, T3;
 // spec 09, T2).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../../services/api'
 import Products from './Products'
+import { scanCode, scanMode } from '../Common/scanner/CameraScanButton'
 
 let permissions = []
 
 // imageUrl.js lee api.defaults.baseURL al importarse
 vi.mock('../../services/api', () => ({ default: { get: vi.fn(), defaults: { baseURL: '/api' } } }))
+vi.mock('../Common/scanner/CameraScanButton')
 vi.mock('../../context/UserContext', () => ({
   useUser: () => ({
     user: { username: 'tester' },
@@ -144,5 +146,29 @@ describe('Products cost and margin', () => {
     await waitFor(() => expect(lastProductsParams().get('cost_issue')).toBe('above_price'))
     expect(lastProductsParams().get('page')).toBe('1')
     expect(lastProductsParams().get('category_id')).toBe('5')
+  })
+})
+
+// Escáner con cámara en el buscador (spec 17, T3): una lectura, y el código
+// se busca de inmediato
+describe('Products camera scan', () => {
+  beforeEach(() => {
+    permissions = ['products.read']
+    api.get.mockReset()
+    mockApi()
+  })
+
+  it('uses the single-read mode', async () => {
+    await renderProducts()
+    expect(screen.getByRole('button', { name: 'Escanear con la cámara' })).toBeInTheDocument()
+    expect(scanMode()).toBe(false)
+  })
+
+  it('writes the code in the search box and searches right away', async () => {
+    await renderProducts()
+    await act(async () => { await scanCode('7501055300') })
+    expect(screen.getByPlaceholderText('Buscar por nombre, SKU...')).toHaveValue('7501055300')
+    expect(lastProductsParams().get('search')).toBe('7501055300')
+    expect(lastProductsParams().get('page')).toBe('1')
   })
 })

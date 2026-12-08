@@ -10,6 +10,7 @@
 // (requisito 33).
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useUser } from '../../../context/UserContext'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
 import api from '../../../services/api'
 import { fmtDateTime } from '../../../utils/dateFormatter'
 import FilterCard from '../components/FilterCard'
@@ -141,6 +142,14 @@ const InventoryTab = () => {
     api.get('providers?is_active=true&limit=all').then(({ data }) => setProviders(data.data ?? data)).catch(() => {})
   }, [])
 
+  // Código leído con la cámara: busca de inmediato, sin el retraso de la
+  // búsqueda mientras se escribe (specs/17-escaner-con-camara.md, requisito 14)
+  const handleScan = (code) => {
+    setSearchInput(code)
+    setSearch(code)
+    setPage(1)
+  }
+
   // La búsqueda se manda cuando se deja de escribir
   useEffect(() => {
     const value = searchInput.trim()
@@ -250,6 +259,7 @@ const InventoryTab = () => {
       <FilterCard
         activeCount={activeFilters}
         top={(
+          <div className="cam-search-row cam-search-row--grow">
           <div className="rpt-search">
             <i className="bi bi-search" aria-hidden="true" />
             <input
@@ -257,6 +267,8 @@ const InventoryTab = () => {
               placeholder="Buscar por nombre o SKU"
               value={searchInput} onChange={e => setSearchInput(e.target.value)}
             />
+          </div>
+          <CameraScanButton onScan={handleScan} className="cam-scan-btn--sm" />
           </div>
         )}
       >

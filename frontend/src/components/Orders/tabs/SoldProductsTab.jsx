@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useUser } from '../../../context/UserContext'
 import api from '../../../services/api'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
 
 const PAGE_SIZE = 20
 
@@ -117,6 +118,15 @@ const SoldProductsTab = () => {
     }, 400)
   }
 
+  // Código leído con la cámara: busca de inmediato (spec 17, requisito 14)
+  const handleScan = (code) => {
+    searchRef.current = code
+    setSearch(code)
+    clearTimeout(searchTimer.current)
+    setPage(1)
+    fetchSoldProducts(1)
+  }
+
   const handleDateChange = (setter) => (e) => {
     setter(e.target.value)
     setPage(1)
@@ -154,6 +164,7 @@ const SoldProductsTab = () => {
 
       {/* ── Filtros ── */}
       <div className="sls-filters">
+        <div className="cam-search-row cam-search-row--grow">
         <div className="sls-search">
           <i className="bi bi-search sls-search__icon" />
           <input
@@ -168,6 +179,8 @@ const SoldProductsTab = () => {
               <i className="bi bi-x" />
             </button>
           )}
+        </div>
+        <CameraScanButton onScan={handleScan} />
         </div>
 
         <input

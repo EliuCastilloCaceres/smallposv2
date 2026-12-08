@@ -1,0 +1,159 @@
+/* Escáner con cámara (specs/17-escaner-con-camara.md). Prefijo cam-. */
+
+/* ── Botón junto al buscador o al campo SKU ── */
+.cam-scan-btn {
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #2563eb;
+  font-size: 20px;
+  cursor: pointer;
+}
+.cam-scan-btn:hover:not(:disabled) { background: #eff6ff; border-color: #2563eb; }
+.cam-scan-btn:disabled { opacity: .5; cursor: not-allowed; }
+.cam-scan-btn--sm { width: 38px; min-height: 38px; font-size: 17px; }
+
+/* Fila que pone el botón a la derecha de un buscador existente */
+.cam-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.cam-search-row > :first-child { flex: 1 1 auto; min-width: 0; }
+
+/* ── Vista de cámara a pantalla completa ── */
+.cam-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  touch-action: none;
+}
+.cam-scanner__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cam-scanner__top {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 10px;
+}
+.cam-scanner__btn {
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, .6);
+  color: #fff;
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cam-scanner__btn--on { background: #facc15; color: #0f172a; }
+
+/* Recuadro guía: lo de afuera se oscurece con la sombra */
+/* El recuadro va exactamente al centro del video; el texto de ayuda cuelga
+   abajo de él sin moverlo. 4:3 deja entrar completo un QR, no solo un código
+   lineal. */
+.cam-scanner__frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.cam-scanner__guide {
+  position: relative;
+  width: min(80vw, 420px);
+  aspect-ratio: 4 / 3;
+  border: 3px solid rgba(255, 255, 255, .9);
+  border-radius: 14px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5);
+  transition: border-color .15s, box-shadow .15s;
+}
+.cam-scanner__guide--ok {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5), 0 0 0 4px rgba(34, 197, 94, .5);
+}
+.cam-scanner__hint {
+  position: absolute;
+  top: calc(100% + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, .6);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* Aviso de lectura (modo continuo) */
+.cam-scanner__notice {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  z-index: 2;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cam-scanner__notice--success { background: #16a34a; }
+.cam-scanner__notice--error   { background: #dc2626; }
+
+/* Error de cámara */
+.cam-scanner__error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  text-align: center;
+}
+.cam-scanner__error i { font-size: 44px; color: #94a3b8; }
+.cam-scanner__error p { margin: 0; max-width: 340px; font-size: 16px; line-height: 1.4; }
+.cam-scanner__error-close {
+  min-width: 140px;
+  min-height: 44px;
+  border: none;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* En barras de filtros, la fila ocupa el lugar que tenía el buscador. Las
+   barras se desplazan a lo ancho en móvil, así que la fila no se encoge: el
+   buscador conserva sus 180 px y el botón va aparte. */
+.cam-search-row--grow { flex: 1 0 232px; min-width: 232px; }

@@ -4,6 +4,8 @@ import { useUser } from '../../../context/UserContext'
 import api from '../../../services/api'
 import { useBranch } from '../../../context/BranchContext'
 import { StockBadge } from '../tabs/StockTab'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
+import { findSkuMatch, scanAdded, scanNotFound, scanSearchFailed } from '../../Common/scanner/skuMatch'
 
 const STEPS = { FORM: 'form', RESULT: 'result' }
 
@@ -160,6 +162,42 @@ const TransferModal = ({ onSaved, onClose }) => {
     setShowDropdown(false)
   }
 
+  // Código leído con la cámara (specs/17-escaner-con-camara.md, requisito 13):
+  // mismas reglas que Enter, en modo continuo. El SKU de un producto variable
+  // cierra la vista y deja sus variantes en el desplegable para elegir.
+  const handleCameraScan = async (code) => {
+    if (!selectedBranch?.branch_id) return { close: true }
+    let raw
+    try {
+      const { data } = await api.get('inventory/stock', {
+        params: { search: code, branch_id: selectedBranch.branch_id, limit: 8 },
+      })
+      raw = data.data ?? []
+    } catch {
+      return scanSearchFailed()
+    }
+
+    const match = findSkuMatch(raw, code)
+    if (!match) return scanNotFound(code)
+
+    if (match.kind === 'parent') {
+      clearTimeout(searchTimer.current)
+      setQuery(code)
+      setSearchResults(flattenResults([match.product]))
+      setShowDropdown(true)
+      return { close: true }
+    }
+
+    const item = flattenResults([match.product])
+      .find(r => r.variant_id === (match.variant?.variant_id ?? null))
+    const name = item.variantLabel ? `${item.name} — ${item.variantLabel}` : item.name
+    if (cartItems.some(c => c.key === item.key)) {
+      return { message: `Ya está en la lista: ${name}`, tone: 'success' }
+    }
+    addToCart(item)
+    return scanAdded(name)
+  }
+
   const removeFromCart = (key) => setCartItems(prev => prev.filter(c => c.key !== key))
 
   const updateQuantity = (key, rawValue) => {
@@ -242,6 +280,7 @@ const TransferModal = ({ onSaved, onClose }) => {
 
               {/* Buscador */}
               <div style={{ position: 'relative' }}>
+                <div className="cam-search-row">
                 <div className="inv-search">
                   <i className="bi bi-search inv-search__icon" />
                   <input
@@ -260,6 +299,8 @@ const TransferModal = ({ onSaved, onClose }) => {
                       <i className="bi bi-x" />
                     </button>
                   )}
+                </div>
+                <CameraScanButton continuous onScan={handleCameraScan} disabled={!selectedBranch?.branch_id} />
                 </div>
 
                 {showDropdown && (

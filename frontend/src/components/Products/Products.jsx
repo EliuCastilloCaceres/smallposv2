@@ -8,6 +8,7 @@ import ProductModal      from './modals/ProductModal'
 import ProductDetailModal from './modals/ProductDetailModal'
 import BulkUploadModal   from './modals/BulkUploadModal'
 import ConfirmDialog     from '../Common/ConfirmDialog'
+import CameraScanButton  from '../Common/scanner/CameraScanButton'
 import './products.css'
 
 const PAGE_SIZE = 20
@@ -134,6 +135,15 @@ const Products = () => {
     }, 400)
   }
 
+  // Código leído con la cámara: busca de inmediato, sin el retraso de la
+  // búsqueda mientras se escribe (specs/17-escaner-con-camara.md, requisito 14)
+  const handleScan = (code) => {
+    searchRef.current = code
+    setSearch(code)
+    clearTimeout(searchTimer.current)
+    setPage(prev => { if (prev === 1) { fetchProducts(1); return 1 } return 1 })
+  }
+
   const handleFilter = (setter, ref) => (e) => {
     ref.current = e.target.value
     setter(e.target.value)
@@ -211,6 +221,7 @@ const Products = () => {
 
       {/* ── Filtros ── */}
       <div className="prd-filters">
+        <div className="cam-search-row cam-search-row--grow">
         <div className="prd-search">
           <i className="bi bi-search prd-search__icon" />
           <input
@@ -225,6 +236,8 @@ const Products = () => {
               <i className="bi bi-x" />
             </button>
           )}
+        </div>
+        <CameraScanButton onScan={handleScan} />
         </div>
 
         {categories.length > 0 && (

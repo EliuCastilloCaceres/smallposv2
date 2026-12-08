@@ -5,6 +5,7 @@ import api from '../../../services/api'
 import AdjustDrawer   from '../drawers/AdjustDrawer'
 import BulkAdjustModal from '../modals/BulkAdjustModal'
 import PrintBarcodesModal from '../modals/PrintBarcodesModal'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
 
 const PAGE_SIZE = 30
 
@@ -90,6 +91,14 @@ const StockTab = ({ canAdjust, isAdmin, branchId }) => {
     }, 400)
   }
 
+  // Código leído con la cámara: busca de inmediato (spec 17, requisito 14)
+  const handleScan = (code) => {
+    searchRef.current = code
+    setSearch(code)
+    clearTimeout(searchTimer.current)
+    setPage(prev => { if (prev === 1) { fetchStock(1); return 1 } return 1 })
+  }
+
   const handleLowOnly = () => {
     const next = !lowOnly
     lowRef.current = next
@@ -148,6 +157,7 @@ const StockTab = ({ canAdjust, isAdmin, branchId }) => {
     <div className="inv-section">
       {/* ── Toolbar ── */}
       <div className="inv-toolbar">
+        <div className="cam-search-row cam-search-row--grow">
         <div className="inv-search">
           <i className="bi bi-search inv-search__icon" />
           <input type="text" className="inv-search__input"
@@ -158,6 +168,8 @@ const StockTab = ({ canAdjust, isAdmin, branchId }) => {
               <i className="bi bi-x" />
             </button>
           )}
+        </div>
+        <CameraScanButton onScan={handleScan} />
         </div>
         
         {categories.length > 0 && (

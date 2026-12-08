@@ -11,6 +11,7 @@
 // fila (requisito 37) o en Productos.
 import { useState, useEffect, useMemo } from 'react'
 import { useUser } from '../../../context/UserContext'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
 import api from '../../../services/api'
 import { fmtDateTime } from '../../../utils/dateFormatter'
 import { fmtRangeLabel } from '../../../utils/dateRanges'
@@ -163,6 +164,14 @@ const RotationTab = () => {
     api.get('providers?is_active=true&limit=all').then(({ data }) => setProviders(data.data ?? data)).catch(() => {})
   }, [])
 
+  // Código leído con la cámara: busca de inmediato, sin el retraso de la
+  // búsqueda mientras se escribe (specs/17-escaner-con-camara.md, requisito 14)
+  const handleScan = (code) => {
+    setSearchInput(code)
+    setSearch(code)
+    setPage(1)
+  }
+
   // La búsqueda se manda cuando se deja de escribir
   useEffect(() => {
     const value = searchInput.trim()
@@ -244,6 +253,7 @@ const RotationTab = () => {
         top={<ButtonGroup label="Días sin venta" caption="Sin venta en" options={DAYS} value={days} onChange={changeDays} />}
       >
         <div className="rpt-filter-card__row">
+          <div className="cam-search-row cam-search-row--grow">
           <div className="rpt-search">
             <i className="bi bi-search" aria-hidden="true" />
             <input
@@ -251,6 +261,8 @@ const RotationTab = () => {
               placeholder="Buscar por nombre o SKU"
               value={searchInput} onChange={e => setSearchInput(e.target.value)}
             />
+          </div>
+          <CameraScanButton onScan={handleScan} className="cam-scan-btn--sm" />
           </div>
 
           {isCentralAdmin && (

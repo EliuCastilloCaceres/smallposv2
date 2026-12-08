@@ -196,6 +196,23 @@ describe('ConfirmDialog', () => {
 })
 ```
 
+### Frontend: escáner con cámara
+
+jsdom no tiene cámara. Hay dos formas de probar el escáner (spec 17):
+
+- **Una pantalla que usa el botón:** `vi.mock('<ruta>/Common/scanner/CameraScanButton')`, sin fábrica, carga el doble de `__mocks__/`. Ese doble pinta un botón con la misma etiqueta y exporta dos funciones:
+  - `scanCode(code, label?)`: "lee" un código y devuelve lo que contestó la pantalla, por ejemplo `{ message, tone }` o `{ close: true }`. Llámalo dentro de `act`;
+  - `scanMode(label?)`: dice si el botón es continuo.
+
+  ```jsx
+  import { scanCode } from '../Common/scanner/CameraScanButton'
+  vi.mock('../Common/scanner/CameraScanButton')
+
+  let result
+  await act(async () => { result = await scanCode('7501000111') })
+  ```
+- **El escáner mismo:** `CameraScanButton.test.jsx` simula `getUserMedia`, `matchMedia`, el video, el canvas y el detector (`barcodeEngine`). Si cambias la vista de cámara, agrega ahí sus casos.
+
 ## 5. Limitaciones conocidas
 
 - **Vitest 0.34:** es la última versión compatible con Vite 4 y ya no recibe mantenimiento. `npm audit` marca dos avisos críticos que vienen de ahí (el servidor de la interfaz web de Vitest, que no se usa, y `tinypool`). Son solo de desarrollo y no llegan al build. Se resuelven al actualizar Vite, en su propia spec.

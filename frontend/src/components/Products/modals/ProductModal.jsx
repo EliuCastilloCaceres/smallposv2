@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import api from '../../../services/api'
 import { getImageUrl } from '../../../utils/imageUrl'
 import { fmtMargin, productMargin } from '../../../utils/productMargin'
+import CameraScanButton from '../../Common/scanner/CameraScanButton'
 
 const UOM_OPTIONS = ['pza', 'kg', 'g', 'lt', 'ml', 'mt', 'cm', 'par', 'cja', 'paq', 'set']
 
@@ -157,6 +158,23 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
     setVariants(prev => prev.filter((_, i) => i !== idx))
   }
 
+  // SKU leído con la cámara (specs/17-escaner-con-camara.md, requisito 15):
+  // reemplaza lo que tuviera el campo y le deja el foco.
+  const skuRef        = useRef(null)
+  const variantSkuRefs = useRef([])
+  const focusLater = (getEl) => setTimeout(() => getEl()?.focus(), 0)
+
+  const handleSkuScan = (code) => {
+    setForm(prev => ({ ...prev, sku: code }))
+    setError(null)
+    focusLater(() => skuRef.current)
+  }
+
+  const handleVariantSkuScan = (idx) => (code) => {
+    updateVariant(idx, 'sku', code)
+    focusLater(() => variantSkuRefs.current[idx])
+  }
+
   const updateVariant = (idx, field, value) => {
     setVariants(prev => prev.map((v, i) => i === idx ? { ...v, [field]: value } : v))
   }
@@ -261,9 +279,12 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
 
               <div className="prd-field">
                 <label className="prd-field__label" htmlFor="pm-sku">SKU</label>
-                <input id="pm-sku" name="sku" className="prd-field__input"
-                  value={form.sku} onChange={handleChange}
-                  placeholder="COD-001" />
+                <div className="cam-search-row">
+                  <input id="pm-sku" name="sku" className="prd-field__input" ref={skuRef}
+                    value={form.sku} onChange={handleChange}
+                    placeholder="COD-001" />
+                  <CameraScanButton onScan={handleSkuScan} label="Escanear el SKU con la cámara" />
+                </div>
               </div>
 
               <div className="prd-field">
@@ -449,15 +470,20 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
                       placeholder="Talla S, Color Rojo..."
                     //required={form.is_variable}
                     />
-                    <input
-                      className="prd-field__input"
-                      value={v.sku}
-                      onChange={e => updateVariant(idx, 'sku', e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') { e.preventDefault(); addVariant(idx) }
-                      }}
-                      placeholder="SKU-S"
-                    />
+                    <div className="cam-search-row prd-variant-sku">
+                      <input
+                        ref={el => variantSkuRefs.current[idx] = el}
+                        className="prd-field__input"
+                        value={v.sku}
+                        onChange={e => updateVariant(idx, 'sku', e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') { e.preventDefault(); addVariant(idx) }
+                        }}
+                        placeholder="SKU-S"
+                      />
+                      <CameraScanButton onScan={handleVariantSkuScan(idx)} className="cam-scan-btn--sm"
+                        label={`Escanear el SKU de la variante ${idx + 1} con la cámara`} />
+                    </div>
                     <button
                       type="button"
                       className="prd-variant-remove"

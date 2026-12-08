@@ -1,15 +1,24 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import basicSsl from '@vitejs/plugin-basic-ssl'
 
 // Nota: este archivo corre en Node (no en el navegador), así que
 // process.env está disponible directamente aquí.
 const backendTarget = process.env.VITE_BACKEND_URL || 'http://127.0.0.1:3001'
 
+// HTTPS opcional del servidor de desarrollo (specs/17-escaner-con-camara.md,
+// requisito 19): el navegador solo da la cámara en HTTPS o en localhost, así
+// que para probar el escáner desde un celular por la IP de la PC hace falta.
+// Usa un certificado propio: el celular avisa una vez que no es de confianza.
+// No afecta el build ni los tests.
+const devHttps = process.env.VITE_DEV_HTTPS === 'true'
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...(devHttps ? [basicSsl()] : [])],
   server : {
     port : 5371,
+    https: devHttps,
     // host:true → escucha en 0.0.0.0, necesario para que alguien en tu
     // misma red LAN pueda entrar por tu IP (192.168.x.x). No estorba para
     // el escenario de túnel (Cloudflare/ngrok corre en tu misma máquina

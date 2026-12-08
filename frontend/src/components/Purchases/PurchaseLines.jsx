@@ -13,6 +13,8 @@
 import { useEffect, useRef, useState } from 'react'
 import api from '../../services/api'
 import { addLine, lineLabel, lineSubtotal, money } from './purchaseForm'
+import CameraScanButton from '../Common/scanner/CameraScanButton'
+import { findSkuMatch, scanAdded, scanNotFound, scanSearchFailed } from '../Common/scanner/skuMatch'
 
 const SEARCH_DELAY = 350
 
@@ -68,7 +70,32 @@ const PurchaseLines = ({ branchId, lines, onChange }) => {
     setResults([])
     setShowResults(false)
     setNotFound(false)
-    searchInput.current?.focus()
+    // Con la vista de cámara abierta no se enfoca: abriría el teclado debajo
+    if (!document.querySelector('.cam-scanner')) searchInput.current?.focus()
+  }
+
+  // Código leído con la cámara (specs/17-escaner-con-camara.md, requisito 13):
+  // mismas reglas que Enter, en modo continuo. El SKU de un producto variable
+  // cierra la vista y deja sus variantes para elegir.
+  const handleCameraScan = async (code) => {
+    let products
+    try {
+      products = await fetchProducts(code)
+    } catch {
+      return scanSearchFailed()
+    }
+    const match = findSkuMatch(products, code)
+    if (!match) return scanNotFound(code)
+    if (match.kind === 'parent') {
+      clearTimeout(searchTimer.current)
+      setQuery(code)
+      setResults(toOptions([match.product]))
+      setNotFound(false)
+      setShowResults(true)
+      return { close: true }
+    }
+    add(match.product, match.variant)
+    return scanAdded(match.variant ? `${match.product.name} · ${match.variant.label}` : match.product.name)
   }
 
   const handleKeyDown = async (e) => {
@@ -108,6 +135,7 @@ const PurchaseLines = ({ branchId, lines, onChange }) => {
 
   return (
     <div className="pur-lines">
+      <div className="cam-search-row">
       <div className="pur-line-search">
         <i className="bi bi-upc-scan" aria-hidden="true" />
         <input ref={searchInput} type="search" className="pur-field__input" aria-label="Buscar producto"
@@ -135,6 +163,8 @@ const PurchaseLines = ({ branchId, lines, onChange }) => {
             ))}
           </ul>
         )}
+      </div>
+      <CameraScanButton continuous onScan={handleCameraScan} />
       </div>
 
       {lines.length === 0 ? (

@@ -266,37 +266,32 @@ const updateProduct = async ({ productId, updates, newImage, variants = [], user
     const reallyConvertingToVariable = updates.isVariable === true  && !locked.is_variable;
     const reallyConvertingToSimple   = updates.isVariable === false && Boolean(locked.is_variable);
 
-    // 1. Upsert de variantes PRIMERO — así, si estamos convirtiendo a variable,
-    //    ya existe el variant_id destino antes de migrar el stock.
+    // 1. Upsert de variantes PRIMERO
     let firstNewVariantId = null;
+    const keepIds = []; // existentes + recién insertadas
+
     for (const v of variants) {
+      if (!v.label?.trim()) throw new ValidationError('Cada variante debe tener una etiqueta');
       const vSku = normalizeSku(v.sku);
+
       if (v.variant_id) {
         await conn.query(
           'UPDATE product_variants SET label = ?, sku = ? WHERE variant_id = ? AND product_id = ?',
-          [v.label?.trim(), vSku, v.variant_id, productId]
+          [v.label.trim(), vSku, v.variant_id, productId]
         );
+        keepIds.push(v.variant_id);
       } else {
-        if (!v.label?.trim()) throw new ValidationError('Cada variante debe tener una etiqueta');
         const [vResult] = await conn.query(
           'INSERT INTO product_variants (product_id, sku, label) VALUES (?, ?, ?)',
           [productId, vSku, v.label.trim()]
         );
+        keepIds.push(vResult.insertId);
         if (firstNewVariantId === null) firstNewVariantId = vResult.insertId;
       }
     }
 
-    // 1.b Desactivar las variantes que YA NO vienen en el payload (el usuario
-    //     las borró en el modal). El upsert de arriba solo actualiza/inserta,
-    //     nunca elimina — sin este paso, una variante borrada en el frontend
-    //     seguía activa en la BD y reaparecía al reabrir el modal.
-    //     No aplica si estamos convirtiendo a simple: ese caso ya desactiva
-    //     TODAS las variantes más abajo.
+    // 1.b Desactivar las variantes que el usuario borró en el modal
     if (!reallyConvertingToSimple) {
-      const keepIds = variants
-        .map(v => v.variant_id)
-        .filter(Boolean);
-
       if (keepIds.length > 0) {
         await conn.query(
           `UPDATE product_variants
@@ -304,10 +299,7 @@ const updateProduct = async ({ productId, updates, newImage, variants = [], user
            WHERE product_id = ? AND is_active = 1 AND variant_id NOT IN (?)`,
           [productId, keepIds]
         );
-      } else if (variants.length === 0 && !reallyConvertingToVariable) {
-        // No llegó ninguna variante (ni con id ni nueva) — no debería pasar
-        // en el flujo normal del modal (que exige al menos una), pero por
-        // si acaso: desactiva todas las que había.
+      } else {
         await conn.query(
           'UPDATE product_variants SET is_active = 0 WHERE product_id = ? AND is_active = 1',
           [productId]

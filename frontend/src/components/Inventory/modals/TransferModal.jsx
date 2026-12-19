@@ -242,7 +242,7 @@ const TransferModal = ({ onSaved, onClose }) => {
   }
 
   return (
-    <div className="inv-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="inv-overlay">
       <div className="inv-modal inv-modal--lg">
         <div className="inv-modal__header">
           <h3 className="inv-modal__title">

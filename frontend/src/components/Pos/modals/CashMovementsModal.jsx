@@ -168,7 +168,7 @@ const CashMovementsModal = ({ onClose }) => {
   }
 
   return (
-    <div className="pos-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="pos-overlay">
       <div className="pos-modal">
         <div className="pos-modal__header">
           <h3 className="pos-modal__title"><i className="bi bi-cash-stack" /> Movimientos de efectivo</h3>

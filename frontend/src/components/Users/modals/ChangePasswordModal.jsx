@@ -83,7 +83,7 @@ const ChangePasswordModal = ({ user, isSelf, onClose }) => {
   const strength = getStrength(form.new_password)
 
   return (
-    <div className="usr-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="usr-overlay">
       <div className="usr-modal usr-modal--sm">
 
         {/* ── Header ── */}

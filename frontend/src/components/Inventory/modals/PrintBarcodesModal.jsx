@@ -123,8 +123,8 @@ const PrintBarcodesModal = ({ items, onClose }) => {
   }
 
   return (
-    <div className="inv-overlay" onClick={onClose}>
-      <div className="inv-modal" onClick={e => e.stopPropagation()}>
+    <div className="inv-overlay">
+      <div className="inv-modal">
         <div className="inv-modal__header">
           <h3 className="inv-modal__title"><i className="bi bi-upc-scan" /> Imprimir códigos de barras</h3>
           <button className="inv-modal__close" onClick={onClose}><i className="bi bi-x-lg" /></button>

@@ -153,7 +153,7 @@ const PermissionsModal = ({ role, allPermissions, onSaved, onClose }) => {
   const totalPerms   = allPermissions.flat.length
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && handleClose()}>
+    <div className="set-overlay">
       <div className="set-modal set-modal--lg">
         <div className="set-modal__header">
           <h3 className="set-modal__title">

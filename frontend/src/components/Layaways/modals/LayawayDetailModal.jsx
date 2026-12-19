@@ -147,7 +147,7 @@ const LayawayDetailModal = ({ layawayId, canManage, onClose, onChanged, branch }
   }
 
   return (
-    <div className="lwy-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="lwy-overlay">
       <div className="lwy-modal">
         <div className="lwy-modal__header">
           <h3 className="lwy-modal__title">

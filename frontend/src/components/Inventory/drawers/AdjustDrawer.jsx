@@ -68,7 +68,7 @@ const AdjustDrawer = ({ product, variant, onDone, onClose }) => {
   return (
     <>
       {/* Overlay */}
-      <div className="inv-drawer-overlay" onClick={onClose} />
+      <div className="inv-drawer-overlay" />
 
       {/* Drawer */}
       <div className="inv-drawer">

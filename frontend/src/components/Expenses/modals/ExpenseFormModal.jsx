@@ -95,7 +95,7 @@ const ExpenseFormModal = ({ options, isCentralAdmin, onSaved, onClose }) => {
   }
 
   return (
-    <div className="exp-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="exp-overlay">
       <form className="exp-modal" role="dialog" aria-label="Nuevo gasto" onSubmit={handleSubmit}>
         <div className="exp-modal__header">
           <h3 className="exp-modal__title"><i className="bi bi-wallet2" /> Nuevo gasto</h3>

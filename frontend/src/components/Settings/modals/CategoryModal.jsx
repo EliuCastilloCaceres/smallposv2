@@ -73,7 +73,7 @@ const CategoryModal = ({ category, onSaved, onClose }) => {
   }
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="set-overlay">
       <div className="set-modal set-modal--sm">
         {/* Header */}
         <div className="set-modal__header">

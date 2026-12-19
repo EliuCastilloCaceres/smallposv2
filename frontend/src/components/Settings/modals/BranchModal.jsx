@@ -47,7 +47,7 @@ const BranchModal = ({ branch, onSaved, onClose }) => {
   }
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="set-overlay">
       <div className="set-modal">
         {/* Header */}
         <div className="set-modal__header">

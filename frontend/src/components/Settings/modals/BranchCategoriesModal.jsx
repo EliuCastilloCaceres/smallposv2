@@ -50,7 +50,7 @@ const BranchCategoriesModal = ({ branch, onClose }) => {
   const visibleCount = categories?.filter(c => c.visible).length ?? 0
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && handleClose()}>
+    <div className="set-overlay">
       <div className="set-modal">
         <div className="set-modal__header">
           <h3 className="set-modal__title">

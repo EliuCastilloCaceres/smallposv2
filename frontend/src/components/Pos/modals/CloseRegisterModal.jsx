@@ -111,7 +111,7 @@ const CloseRegisterModal = ({ onClose }) => {
   }
 
   return (
-    <div className="pos-overlay" onClick={e => e.target === e.currentTarget && !result && onClose()}>
+    <div className="pos-overlay">
       <div className="pos-modal pos-modal--lg">
         <div className="pos-modal__header">
           <h3 className="pos-modal__title"><i className="bi bi-calculator" /> Corte de caja</h3>

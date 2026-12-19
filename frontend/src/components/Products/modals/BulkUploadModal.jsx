@@ -105,7 +105,7 @@ const BulkUploadModal = ({ onDone, onClose }) => {
   }
 
   return (
-    <div className="prd-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="prd-overlay">
       <div className="prd-modal prd-modal--lg">
         <div className="prd-modal__header">
           <h3 className="prd-modal__title">

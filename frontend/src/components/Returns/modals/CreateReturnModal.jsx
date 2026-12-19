@@ -173,7 +173,7 @@ const CreateReturnModal = ({ branch, branches = [], onClose, onCreated }) => {
   }
 
   return (
-    <div className="rtn-overlay" onClick={e => !result && e.target === e.currentTarget && onClose()}>
+    <div className="rtn-overlay">
       <div className="rtn-modal">
         <div className="rtn-modal__header">
           <h3 className="rtn-modal__title"><i className="bi bi-arrow-return-left" /> Nueva devolución</h3>

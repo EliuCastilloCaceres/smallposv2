@@ -6,6 +6,7 @@ import { UserContextProvider } from './context/UserContext.jsx'
 import { PosContextProvider }  from './context/PosContext.jsx'
 import {BranchContextProvider} from './context/BranchContext.jsx'
 import App from './components/App.jsx'
+import { protectNumberInputsFromWheel } from './utils/numberInputWheel'
 
 import Login              from './components/Login/Login.jsx'
 import Home               from './components/Home/Home.jsx'
@@ -26,6 +27,8 @@ import Expenses           from './components/Expenses/Expenses.jsx'
 import Purchases          from './components/Purchases/Purchases.jsx'
 // Módulos nuevos
 //import Reports            from './components/Reports/Reports.jsx'
+
+protectNumberInputsFromWheel()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

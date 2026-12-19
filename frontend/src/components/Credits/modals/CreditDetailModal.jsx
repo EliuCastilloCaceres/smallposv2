@@ -153,7 +153,7 @@ const CreditDetailModal = ({ creditSaleId, canApprove, onClose, onChanged, branc
   }
 
   return (
-    <div className="crd-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="crd-overlay">
       <div className="crd-modal">
         <div className="crd-modal__header">
           <h3 className="crd-modal__title">

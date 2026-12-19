@@ -103,7 +103,7 @@ const LayawayModal = ({ onClose, onSaleCompleted }) => {
   }
 
   return (
-    <div className="pos-overlay" onClick={e => !result && e.target === e.currentTarget && onClose()}>
+    <div className="pos-overlay">
       <div className="pos-modal">
         <div className="pos-modal__header">
           <h3 className="pos-modal__title"><i className="bi bi-bag-check" /> Apartado</h3>

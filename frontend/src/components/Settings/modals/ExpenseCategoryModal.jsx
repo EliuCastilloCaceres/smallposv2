@@ -30,7 +30,7 @@ const ExpenseCategoryModal = ({ category, onSaved, onClose }) => {
   }
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="set-overlay">
       <div className="set-modal set-modal--sm" role="dialog" aria-label={isEdit ? 'Editar categoría de gasto' : 'Nueva categoría de gasto'}>
         <div className="set-modal__header">
           <h3 className="set-modal__title">

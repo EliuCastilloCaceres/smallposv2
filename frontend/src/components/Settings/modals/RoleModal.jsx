@@ -41,7 +41,7 @@ const RoleModal = ({ role, onSaved, onClose }) => {
   }
 
   return (
-    <div className="set-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="set-overlay">
       <div className="set-modal">
         <div className="set-modal__header">
           <h3 className="set-modal__title">

@@ -83,7 +83,7 @@ const ExpenseDetailModal = ({ expenseId, canCancel, canAttach = false, onCancell
   const canChangeReceipt = canAttach && expense && !isCancelled
 
   return (
-    <div className="exp-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="exp-overlay">
       <div className="exp-modal" role="dialog" aria-label={`Gasto #${expenseId}`}>
         <div className="exp-modal__header">
           <h3 className="exp-modal__title">

@@ -264,7 +264,7 @@ const PaymentModal = ({ onClose, onSaleCompleted }) => {
   }, [result, selectedBranch, activeRegister, user, cart.items, subtotal, total, lines, totalChange])
 
   return (
-    <div className="pos-overlay" onClick={e => !result && !isSaving && e.target === e.currentTarget && onClose()}>
+    <div className="pos-overlay">
       <div className="pos-modal" ref={modalRef}>
 
         <div className="pos-modal__header">

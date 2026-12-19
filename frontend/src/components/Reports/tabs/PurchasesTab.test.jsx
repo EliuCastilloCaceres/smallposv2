@@ -142,6 +142,17 @@ describe('PurchasesTab', () => {
     expect(screen.getByText('2 productos con compras')).toBeInTheDocument()
   })
 
+  // Devoluciones y ajustes de las notas (spec 18, requisito 27)
+  it('tells by product when the returns and adjustments are out of the sum', async () => {
+    mockApi({ outsideLines: -40.5 })
+    await renderTab()
+    expect(screen.queryByText(/no suman el total comprado/)).not.toBeInTheDocument()
+
+    clickViewBy('Producto')
+
+    expect(await screen.findByText(/no suman el total comprado/)).toHaveTextContent(money(-40.5))
+  })
+
   it('offers the branch view and filter only to the central admin', async () => {
     await renderTab()
 

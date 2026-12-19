@@ -183,11 +183,11 @@ describe('GET /api/purchases/:id', () => {
     expect(res.body.data.items).toEqual([
       expect.objectContaining({
         product_name: 'Pan blanco grande', sku: 'PAN-G', uom: 'pza', variant_id: null, variant_label: null,
-        quantity: 10, unit_cost: 22, subtotal: 220, cost_before: 20, cost_after: 21.33,
+        quantity: 10, unit_cost: 22, subtotal: 220, cost_before: 20, cost_after: 21.333333,
       }),
       expect.objectContaining({
         product_name: 'Playera básica', variant_label: 'CH', variant_sku: 'PLY-CH',
-        quantity: 2, unit_cost: 55, subtotal: 110, cost_before: 50, cost_after: 51.67,
+        quantity: 2, unit_cost: 55, subtotal: 110, cost_before: 50, cost_after: 51.666667,
       }),
     ]);
   });

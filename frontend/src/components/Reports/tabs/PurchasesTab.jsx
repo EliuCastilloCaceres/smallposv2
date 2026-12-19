@@ -90,6 +90,7 @@ const PurchasesTab = () => {
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 })
   const [summary,    setSummary]    = useState(EMPTY_SUMMARY)
   const [firstDate,  setFirstDate]  = useState(null)
+  const [outside,    setOutside]    = useState(0) // devoluciones y ajustes, que no son de ningún producto
   const [isLoading,  setIsLoading]  = useState(true)
   const [error,      setError]      = useState(null)
 
@@ -137,6 +138,7 @@ const PurchasesTab = () => {
         setPagination(data.pagination)
         setSummary(data.summary)
         setFirstDate(data.firstPurchaseDate)
+        setOutside(data.outsideLines ?? 0)
       })
       .catch((err) => {
         if (!ignore) setError(err.response?.data?.message ?? 'Error al cargar el reporte de compras')
@@ -254,6 +256,13 @@ const PurchasesTab = () => {
             {pagination.total === 1 ? rowsGroup.label.toLowerCase() : rowsGroup.plural} con compras
           </span>
         </div>
+
+        {rowsView === 'product' && outside !== 0 && (
+          <p className="rpt-muted">
+            Los productos no suman el total comprado: las devoluciones a proveedores y los ajustes contra la nota
+            ({money(outside)}) no son de ningún producto.
+          </p>
+        )}
 
         {error && (
           <div className="rpt-alert">

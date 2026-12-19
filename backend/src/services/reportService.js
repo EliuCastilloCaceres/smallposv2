@@ -1552,8 +1552,14 @@ const getExpenseReport = async ({
 // (specs/16-reporte-de-compras.md). Cuentan las compras activas (no
 // canceladas) cuya fecha de la compra cae en el periodo; como la fecha del
 // gasto, es un día de México sin hora y se compara directo. El monto de una
-// compra es su total, la suma de sus líneas. Los gastos no se suman: el
-// reporte solo cuenta compras (requisito 24).
+// compra es su total. Los gastos no se suman: el reporte solo cuenta compras
+// (requisito 24).
+//
+// Por producto se suma lo pagado en cada línea, con su parte del descuento,
+// entre todas las piezas recibidas, también las de regalo. Las devoluciones y
+// el ajuste contra la nota no son de ninguna línea, así que esa suma puede no
+// dar el total: la diferencia es outsideLines
+// (specs/18-notas-de-proveedor.md, requisito 27).
 
 // Cada agrupación: de dónde salen las filas, la llave del grupo, lo que suma
 // cada grupo (alias t) y cómo sacar su nombre (alias g)
@@ -1569,7 +1575,7 @@ const PURCHASE_GROUPS = {
   product: {
     from: 'purchases pu JOIN purchase_items pi ON pi.purchase_id = pu.purchase_id',
     key:  'pi.product_id',
-    sums: 'COUNT(DISTINCT pu.purchase_id) AS count, SUM(pi.quantity) AS quantity, SUM(pi.subtotal) AS total',
+    sums: 'COUNT(DISTINCT pu.purchase_id) AS count, SUM(pi.quantity + pi.gift_quantity) AS quantity, SUM(pi.subtotal - pi.discount_amount) AS total',
     join: 'JOIN products g ON g.product_id = t.group_id',
     cols: 'g.name AS name, g.sku, g.uom, g.is_active',
   },
@@ -1661,7 +1667,8 @@ const getPurchaseReport = async ({
   const { whereSql, params } = activePurchasesWhere({ startDate, endDate, branchId });
 
   const [[summary]] = await db.query(
-    `SELECT COUNT(*) AS count, COALESCE(SUM(pu.total), 0) AS total, COUNT(DISTINCT pu.provider_id) AS providers
+    `SELECT COUNT(*) AS count, COALESCE(SUM(pu.total), 0) AS total, COUNT(DISTINCT pu.provider_id) AS providers,
+            COALESCE(SUM(pu.adjustment_amount - pu.credit_total), 0) AS outside_lines
        FROM purchases pu
       WHERE ${whereSql}`,
     params
@@ -1703,6 +1710,7 @@ const getPurchaseReport = async ({
       average:   count === 0 ? null : round2(total / count),
       providers: Number(summary.providers),
     },
+    outsideLines: round2(summary.outside_lines),
     firstPurchaseDate: await getFirstPurchaseDate(branchId),
   };
 };

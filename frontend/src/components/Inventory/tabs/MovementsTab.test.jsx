@@ -39,4 +39,17 @@ describe('MovementsTab', () => {
     expect(screen.getByRole('option', { name: 'Compra' })).toHaveValue('purchase')
     expect(screen.getByRole('option', { name: 'Compra cancelada' })).toHaveValue('purchase_cancelled')
   })
+
+  // Devoluciones y cambios con el proveedor (spec 18, requisito 25)
+  it('offers the returns and the exchanges of a purchase in the type filter', async () => {
+    api.get.mockResolvedValue({ data: { data: [], pagination: { total: 0, page: 1, totalPages: 1 } } })
+    render(<MovementsTab branchId={1} />)
+
+    for (const name of [
+      'Devolución a proveedor', 'Devolución a proveedor cancelada',
+      'Cambio con proveedor (sale)', 'Cambio con proveedor (entra)',
+    ]) {
+      expect(await screen.findByRole('option', { name })).toBeInTheDocument()
+    }
+  })
 })

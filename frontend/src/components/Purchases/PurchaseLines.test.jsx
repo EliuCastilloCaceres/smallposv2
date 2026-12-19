@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../../services/api'
 import { scanCode, scanMode } from '../Common/scanner/CameraScanButton'
 import PurchaseLines from './PurchaseLines'
+import { INITIAL_TAXES } from './purchaseForm'
 
 vi.mock('../../services/api', () => ({ default: { get: vi.fn() } }))
 vi.mock('../Common/scanner/CameraScanButton')
@@ -26,7 +27,7 @@ const SHIRT = {
 
 const Harness = () => {
   const [lines, setLines] = useState([])
-  return <PurchaseLines branchId={1} lines={lines} onChange={setLines} />
+  return <PurchaseLines branchId={1} lines={lines} taxes={INITIAL_TAXES} onChange={setLines} />
 }
 
 const scan = async (code) => {

@@ -6,7 +6,9 @@
 // se revierte. Si se pagó desde caja, se registra el reingreso mientras su
 // sesión siga abierta; si ya se cerró, se avisa. Con purchases.create, el
 // comprobante de una compra activa se agrega o se reemplaza aquí
-// (specs/15-comprobante-despues-de-guardar.md).
+// (specs/15-comprobante-despues-de-guardar.md). Los impuestos, regalos,
+// cambios, devoluciones, el descuento y el total según la nota son de
+// specs/18-notas-de-proveedor.md; una compra sin ellos se ve como antes.
 import { useEffect, useState } from 'react'
 import api from '../../../services/api'
 import { fmtDateTime } from '../../../utils/dateFormatter'
@@ -20,6 +22,33 @@ const SESSION_CLOSED_NOTICE =
 
 const COST_NOT_REVERTED_NOTICE =
   'El costo de los productos no se revirtió. Si quedó mal, corrígelo en Productos.'
+
+const itemName = (name, variantLabel) => <>{name}{variantLabel && <strong> · {variantLabel}</strong>}</>
+
+// Piezas de la línea: "24 pza × $20.00 + 12 de regalo", o solo el regalo
+const itemQuantity = (item) => {
+  if (item.quantity === 0) return `${item.gift_quantity} ${item.uom} de regalo`
+  const paid = `${item.quantity} ${item.uom} × ${money(item.unit_cost)}`
+  return item.gift_quantity > 0 ? `${paid} + ${item.gift_quantity} de regalo` : paid
+}
+
+const taxNames = ({ ieps_rate: ieps, iva_rate: iva }) =>
+  [ieps && `IEPS ${ieps}%`, iva && `IVA ${iva}%`].filter(Boolean).join(' e ')
+
+const ADJUSTMENT_LABELS = { rounding: 'Ajuste por redondeo', difference: 'Diferencia contra la nota' }
+
+// Renglones del resumen que tiene la compra; vacío si su total es solo la
+// suma de sus líneas
+const summaryRows = (p) => {
+  const rows = []
+  if (p.discount_amount > 0) rows.push([`Descuento (${p.discount_concept})`, -p.discount_amount])
+  if (p.credit_total > 0) rows.push(['Devoluciones', -p.credit_total])
+  if (p.supplier_total !== null && p.supplier_total !== undefined) {
+    rows.push(['Total calculado', p.calculated_total], ['Total según la nota', p.supplier_total])
+  }
+  if (p.adjustment_type) rows.push([ADJUSTMENT_LABELS[p.adjustment_type], p.adjustment_amount])
+  return rows.length === 0 ? [] : [['Subtotal', p.subtotal], ...rows]
+}
 
 const PurchaseDetailModal = ({ purchaseId, canCancel, canAttach = false, onCancelled, onReceiptSaved, onClose }) => {
   const [purchase,   setPurchase]   = useState(null)
@@ -87,9 +116,13 @@ const PurchaseDetailModal = ({ purchaseId, canCancel, canAttach = false, onCance
 
   const isCancelled = purchase?.status === 'cancelled'
   const canChangeReceipt = canAttach && purchase && !isCancelled
+  const exchanges = purchase?.exchanges ?? []
+  const returns   = purchase?.returns ?? []
+  const taxes     = purchase ? taxNames(purchase) : ''
+  const summary   = purchase ? summaryRows(purchase) : []
 
   return (
-    <div className="pur-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="pur-overlay">
       <div className="pur-modal pur-modal--wide" role="dialog" aria-label={`Compra #${purchaseId}`}>
         <div className="pur-modal__header">
           <h3 className="pur-modal__title">
@@ -141,16 +174,15 @@ const PurchaseDetailModal = ({ purchaseId, canCancel, canAttach = false, onCance
 
               <div className="pur-section">
                 <span className="pur-section__title">Productos ({purchase.items.length})</span>
+                {taxes && <span className="pur-td-muted">Costos con {taxes} sumados.</span>}
                 <ul className="pur-detail-lines" aria-label="Productos de la compra">
                   {purchase.items.map(item => (
                     <li key={item.purchase_item_id} className="pur-detail-line">
                       <div className="pur-detail-line__product">
                         <span className="pur-line__name">
-                          {item.product_name}{item.variant_label && <strong> · {item.variant_label}</strong>}
+                          {itemName(item.product_name, item.variant_label)}
                         </span>
-                        <span className="pur-td-muted">
-                          {item.quantity} {item.uom} × {money(item.unit_cost)}
-                        </span>
+                        <span className="pur-td-muted">{itemQuantity(item)}</span>
                       </div>
                       <div className="pur-detail-line__cost">
                         <span className="pur-td-muted">Costo del producto</span>
@@ -161,6 +193,62 @@ const PurchaseDetailModal = ({ purchaseId, canCancel, canAttach = false, onCance
                   ))}
                 </ul>
               </div>
+
+              {exchanges.length > 0 && (
+                <div className="pur-section">
+                  <span className="pur-section__title">Cambios ({exchanges.length})</span>
+                  <ul className="pur-detail-lines" aria-label="Cambios">
+                    {exchanges.map(e => {
+                      const sameProduct = e.product_id === e.received_product_id && e.variant_id === e.received_variant_id
+                      return (
+                        <li key={e.purchase_exchange_id} className="pur-detail-line">
+                          <div className="pur-detail-line__product">
+                            <span className="pur-line__name">{itemName(e.product_name, e.variant_label)}</span>
+                            <span className="pur-td-muted">
+                              {sameProduct
+                                ? 'Entra el mismo producto'
+                                : <>Entra {itemName(e.received_product_name, e.received_variant_label)}</>}
+                            </span>
+                          </div>
+                          {e.received_cost_after !== null && (
+                            <div className="pur-detail-line__cost">
+                              <span className="pur-td-muted">Costo del que entra</span>
+                              <span>{money(e.received_cost_before)} → <strong>{money(e.received_cost_after)}</strong></span>
+                            </div>
+                          )}
+                          <strong className="pur-detail-line__subtotal">{e.quantity} {e.uom}</strong>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              {returns.length > 0 && (
+                <div className="pur-section">
+                  <span className="pur-section__title">Devoluciones / Notas de crédito ({returns.length})</span>
+                  <ul className="pur-detail-lines" aria-label="Devoluciones">
+                    {returns.map(r => (
+                      <li key={r.purchase_return_id} className="pur-detail-line">
+                        <div className="pur-detail-line__product">
+                          <span className="pur-line__name">{itemName(r.product_name, r.variant_label)}</span>
+                          <span className="pur-td-muted">{r.quantity} {r.uom}</span>
+                        </div>
+                        <strong className="pur-detail-line__subtotal">{money(-r.credited_amount)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {summary.length > 0 && (
+                <dl className="pur-note-summary" aria-label="Resumen de la nota">
+                  {summary.map(([label, amount]) => (
+                    <div key={label}><dt>{label}</dt><dd>{money(amount)}</dd></div>
+                  ))}
+                  <div className="pur-note-summary__total"><dt>Total a pagar</dt><dd>{money(purchase.total)}</dd></div>
+                </dl>
+              )}
 
               {purchase.cash_movement && (
                 <div className="pur-section">
@@ -239,7 +327,8 @@ const PurchaseDetailModal = ({ purchaseId, canCancel, canAttach = false, onCance
                     placeholder="Ej. Se capturó dos veces"
                     value={reason} onChange={e => setReason(e.target.value)} />
                   <span className="pur-field__hint">
-                    Se sacará del inventario lo que entró con la compra. El costo de los productos no cambia.
+                    Se sacará del inventario lo que entró con la compra{(exchanges.length > 0 || returns.length > 0)
+                      && ' y se revertirán sus cambios y devoluciones'}. El costo de los productos no cambia.
                   </span>
                   {purchase.paid_from_register && (
                     <span className="pur-field__hint">

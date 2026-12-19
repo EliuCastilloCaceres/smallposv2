@@ -322,10 +322,10 @@ textarea.pur-field__input { padding: 10px 12px; min-height: 72px; resize: vertic
 /* ── Líneas: lista (tarjetas en móvil, filas en desktop) ──── */
 .pur-line-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .pur-line {
-  display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px 10px; align-items: end;
+  display: grid; grid-template-columns: 1fr 1fr var(--touch-min); gap: 8px 10px; align-items: end;
   padding: 12px; border: 1px solid var(--pur-border); border-radius: var(--pur-radius-sm); background: var(--pur-surface);
 }
-.pur-line__product { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.pur-line__product { grid-column: 1 / 3; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .pur-line__product > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pur-line__index {
   flex-shrink: 0; width: 22px; height: 22px; border-radius: 999px; background: var(--pur-bg);
@@ -333,15 +333,55 @@ textarea.pur-field__input { padding: 10px 12px; min-height: 72px; resize: vertic
 }
 .pur-line__name { font-size: 13px; font-weight: 600; color: var(--pur-text); overflow-wrap: anywhere; }
 .pur-line__field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--pur-muted); min-width: 0; }
-.pur-line__subtotal { grid-column: 1 / 3; display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--pur-muted); }
+.pur-line__subtotal { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--pur-muted); }
 .pur-line__subtotal strong { font-size: 14px; color: var(--pur-text); font-variant-numeric: tabular-nums; }
-.pur-line__remove { grid-column: 3; grid-row: 2 / 4; align-self: center; }
+.pur-line__field--cost { grid-column: 1 / -1; }
+.pur-line__field--end { grid-column: 2 / -1; }
+.pur-line__note { font-size: 12px; color: var(--pur-muted); }
+.pur-line__note--manual { color: var(--pur-warn); font-weight: 600; }
+.pur-line__remove { grid-column: 3; grid-row: 1; align-self: start; }
 @media (min-width: 768px) {
-  .pur-line { grid-template-columns: minmax(0, 1fr) 130px 130px 110px auto; align-items: center; }
-  .pur-line__product { grid-column: auto; }
+  .pur-line { grid-template-columns: minmax(0, 1fr) 96px 96px 130px 100px auto; align-items: start; }
+  .pur-line__product { grid-column: auto; align-self: center; }
+  .pur-line__field--cost, .pur-line__field--end { grid-column: auto; }
   .pur-line__subtotal { grid-column: auto; flex-direction: column; align-items: flex-end; }
-  .pur-line__remove { grid-column: auto; grid-row: auto; }
+  .pur-line__remove { grid-column: auto; grid-row: auto; align-self: center; }
 }
+
+/* ── Impuestos sobre los costos (spec 18) ─────────────────── */
+.pur-taxes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pur-tax { display: flex; align-items: stretch; }
+.pur-tax__toggle { border-radius: var(--pur-radius-sm) 0 0 var(--pur-radius-sm); }
+.pur-tax__toggle[aria-pressed="true"] { background: var(--pur-accent); border-color: var(--pur-accent); color: #fff; }
+.pur-tax .pur-field__input { width: 76px; border-radius: 0 var(--pur-radius-sm) var(--pur-radius-sm) 0; border-left: 0; }
+.pur-taxes__hint { flex: 1 1 100%; font-size: 12px; color: var(--pur-muted); }
+
+/* ── Cambios, devoluciones y descuento ────────────────────── */
+.pur-extras { display: flex; flex-direction: column; gap: 8px; }
+.pur-extra { border: 1px solid var(--pur-border); border-radius: var(--pur-radius-sm); }
+.pur-extra > summary {
+  display: flex; align-items: center; gap: 8px; min-height: var(--touch-min); padding: 0 14px;
+  cursor: pointer; font-size: 13px; font-weight: 600; color: var(--pur-text); list-style: none;
+}
+.pur-extra > summary::-webkit-details-marker { display: none; }
+.pur-extra > summary > .bi-chevron-down { margin-left: auto; color: var(--pur-muted); transition: transform .15s; }
+.pur-extra[open] > summary > .bi-chevron-down { transform: rotate(180deg); }
+.pur-extra__body { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
+.pur-extra .pur-line { grid-template-columns: 1fr 1fr var(--touch-min); align-items: end; }
+.pur-extra .pur-line__product { grid-column: 1 / 3; }
+.pur-extra .pur-line__remove { grid-column: 3; grid-row: 1; align-self: start; }
+.pur-extra .pur-line__field--end { grid-column: 2 / -1; }
+.pur-exchange__received { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.pur-exchange__search { grid-column: 1 / -1; }
+
+/* ── Resumen de la nota (formulario y detalle) ────────────── */
+.pur-note { display: flex; flex-direction: column; gap: 12px; }
+.pur-note-summary { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.pur-note-summary > div { display: flex; justify-content: space-between; gap: 12px; }
+.pur-note-summary dt { font-weight: 400; color: var(--pur-muted); overflow-wrap: anywhere; min-width: 0; }
+.pur-note-summary dd { margin: 0; color: var(--pur-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pur-note-summary__total { padding-top: 6px; border-top: 1px solid var(--pur-border); }
+.pur-note-summary__total dt, .pur-note-summary__total dd { font-weight: 700; color: var(--pur-text); }
 
 /* ── Detalle: líneas ──────────────────────────────────────── */
 .pur-detail-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

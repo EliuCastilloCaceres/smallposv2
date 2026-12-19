@@ -9,12 +9,19 @@
 // Desde el POS (requisito 27) se abre con posRegister ({ branchId,
 // cashRegisterId, name }): la compra queda fija en Efectivo, pagada desde la
 // caja del POS, de hoy y de su sucursal.
-import { useMemo, useState } from 'react'
+//
+// La nota del proveedor (specs/18-notas-de-proveedor.md): impuestos sumados a
+// los costos, descuento, cambios, devoluciones y el total según la nota.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import api from '../../../services/api'
 import { todayInAppTimezone } from '../../../utils/dateRanges'
 import PurchaseLines from '../PurchaseLines'
+import TaxBar from '../TaxBar'
+import { PurchaseExchanges, PurchaseReturns, PurchaseDiscount } from '../PurchaseExtras'
+import PurchaseSummary from '../PurchaseSummary'
 import {
-  RECEIPT_ACCEPT, MAX_RECEIPT_MB, receiptError, buildPurchaseFormData, linesError, purchaseTotal, money,
+  RECEIPT_ACCEPT, MAX_RECEIPT_MB, INITIAL_TAXES, receiptError, buildPurchaseFormData, purchaseError,
+  purchaseSummary, retaxLines, resetLines, money,
 } from '../purchaseForm'
 import '../purchases.css'
 
@@ -33,12 +40,27 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
   const [notes,            setNotes]            = useState('')
   const [receipt,          setReceipt]          = useState(null)
   const [lines,            setLines]            = useState([])
+  const [taxes,            setTaxes]            = useState(INITIAL_TAXES)
+  const [discount,         setDiscount]         = useState({ amount: '', concept: '' })
+  const [exchanges,        setExchanges]        = useState([])
+  const [returns,          setReturns]          = useState([])
+  const [supplierTotal,    setSupplierTotal]    = useState('')
+  const [confirmedDiff,    setConfirmedDiff]    = useState(null)
   const [isSaving,         setIsSaving]         = useState(false)
   const [error,            setError]            = useState(null)
 
   const method = options.payment_methods.find(m => String(m.payment_method_id) === paymentMethodId)
   const isCash = method?.code === 'cash'
-  const total  = purchaseTotal(lines)
+
+  // La confirmación vale solo para la diferencia que se vio: si cambia, se
+  // vuelve a pedir
+  const summary   = purchaseSummary({ lines, taxes, discount, returns, supplierTotal })
+  const confirmed = summary.adjustmentType === 'difference' && confirmedDiff === summary.difference
+  const note      = { lines, taxes, discount, exchanges, returns, supplierTotal, confirmed }
+
+  // El formulario es largo: el aviso va arriba y hay que llevarlo a la vista
+  const alertRef = useRef(null)
+  useEffect(() => { if (error) alertRef.current?.scrollIntoView?.({ block: 'center' }) }, [error])
 
   // Sucursal de la compra: la del POS, la que elige el admin central, o
   // ninguna (el backend usa la del usuario)
@@ -72,6 +94,16 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
     }
   }
 
+  const changeTaxes = (next) => {
+    setLines(retaxLines(lines, taxes, next))
+    setTaxes(next)
+  }
+
+  const resetCosts = () => {
+    setLines(resetLines(lines))
+    setTaxes({ ieps: { ...taxes.ieps, on: false }, iva: { ...taxes.iva, on: false } })
+  }
+
   const changeReceipt = (file) => {
     const message = receiptError(file)
     setError(message)
@@ -81,7 +113,7 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!providerId) { setError('Elige el proveedor'); return }
-    const message = linesError(lines)
+    const message = purchaseError(note)
     if (message) { setError(message); return }
     if (fromPos && !cashMethod) { setError('El método Efectivo no está activo'); return }
     if (!fromPos && paidFromRegister && !cashRegisterId) { setError('Elige la caja de la que sale el efectivo'); return }
@@ -108,7 +140,7 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
     setIsSaving(true)
     setError(null)
     try {
-      const form = buildPurchaseFormData({ ...fields, folio: folio.trim(), notes: notes.trim() }, lines, receipt)
+      const form = buildPurchaseFormData({ ...fields, folio: folio.trim(), notes: notes.trim() }, note, receipt)
       const { data } = await api.post('purchases', form)
       onSaved(data.data)
     } catch (err) {
@@ -119,7 +151,7 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
   }
 
   return (
-    <div className="pur-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="pur-overlay">
       <form className="pur-modal pur-modal--wide" role="dialog" aria-label="Nueva compra" onSubmit={handleSubmit}>
         <div className="pur-modal__header">
           <h3 className="pur-modal__title"><i className="bi bi-cart-check" /> Nueva compra</h3>
@@ -130,7 +162,7 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
 
         <div className="pur-modal__body">
           {error && (
-            <div className="pur-alert" role="alert">
+            <div className="pur-alert" role="alert" ref={alertRef}>
               <i className="bi bi-exclamation-circle" /><span>{error}</span>
             </div>
           )}
@@ -255,14 +287,25 @@ const PurchaseFormModal = ({ options, isCentralAdmin, posRegister = null, onSave
 
           <div className="pur-section">
             <span className="pur-section__title">Productos</span>
-            <PurchaseLines branchId={purchaseBranchId} lines={lines} onChange={setLines} />
+            <TaxBar taxes={taxes} onChange={changeTaxes} onReset={resetCosts} />
+            <PurchaseLines branchId={purchaseBranchId} lines={lines} taxes={taxes} onChange={setLines} />
           </div>
+
+          <div className="pur-extras">
+            <PurchaseExchanges branchId={purchaseBranchId} exchanges={exchanges} onChange={setExchanges} />
+            <PurchaseReturns branchId={purchaseBranchId} returns={returns} onChange={setReturns} />
+            <PurchaseDiscount discount={discount} onChange={setDiscount} />
+          </div>
+
+          <PurchaseSummary summary={summary}
+            supplierTotal={supplierTotal} onSupplierTotal={setSupplierTotal}
+            confirmed={confirmed} onConfirm={checked => setConfirmedDiff(checked ? summary.difference : null)} />
         </div>
 
         <div className="pur-modal__footer pur-modal__footer--total">
           <div className="pur-form-total">
-            <span>Total de la compra</span>
-            <strong aria-label="Total de la compra">{money(total)}</strong>
+            <span>Total a pagar</span>
+            <strong aria-label="Total a pagar">{money(summary.total)}</strong>
           </div>
           <div className="pur-modal__footer-actions">
             <button type="button" className="pur-btn pur-btn--ghost" onClick={onClose} disabled={isSaving}>

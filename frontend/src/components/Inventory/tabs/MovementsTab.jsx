@@ -13,6 +13,11 @@ const OPERATION_LABELS = {
   exit:              { label: 'Salida',             cls: 'inv-op--exit'     },
   purchase:          { label: 'Compra',             cls: 'inv-op--entry'    },
   purchase_cancelled: { label: 'Compra cancelada',  cls: 'inv-op--exit'     },
+  // Devoluciones y cambios dentro de una compra (specs/18-notas-de-proveedor.md)
+  purchase_return:           { label: 'Devolución a proveedor',           cls: 'inv-op--exit'  },
+  purchase_return_cancelled: { label: 'Devolución a proveedor cancelada', cls: 'inv-op--entry' },
+  supplier_exchange_out:     { label: 'Cambio con proveedor (sale)',      cls: 'inv-op--exit'  },
+  supplier_exchange_in:      { label: 'Cambio con proveedor (entra)',     cls: 'inv-op--entry' },
   sale:              { label: 'Venta',              cls: 'inv-op--exit'     },
   return:            { label: 'Devolución',         cls: 'inv-op--entry'    },
   layaway_reserve:   { label: 'Apartado',           cls: 'inv-op--exit'    },

@@ -208,6 +208,7 @@ describe('CashMovementsModal', () => {
       fireEvent.change(search, { target: { value: 'COC-600' } })
       fireEvent.keyDown(search, { key: 'Enter' })
       fireEvent.change(await within(dialog).findByLabelText('Cantidad de Coca-Cola 600 ml'), { target: { value: '24' } })
+      fireEvent.change(within(dialog).getByLabelText('Costo unitario de Coca-Cola 600 ml'), { target: { value: '12.5' } })
       fireEvent.click(within(dialog).getByRole('button', { name: /Registrar compra/ }))
 
       await waitFor(() => expect(api.post).toHaveBeenCalled())
@@ -216,7 +217,7 @@ describe('CashMovementsModal', () => {
       expect(url).toBe('purchases')
       expect({ ...sent, items: JSON.parse(sent.items) }).toEqual({
         branch_id: '1', provider_id: '4', payment_method_id: '8', paid_from_register: 'true', cash_register_id: '1',
-        items: [{ product_id: 20, variant_id: null, quantity: 24, unit_cost: 12.5 }],
+        items: [{ product_id: 20, variant_id: null, quantity: 24, gift_quantity: 0, unit_cost: 12.5, captured_cost: 12.5 }],
       })
       expect(await screen.findByText('Compra #31: Pepsi')).toBeInTheDocument()
       expect(notifyStockChanged).toHaveBeenCalledOnce()

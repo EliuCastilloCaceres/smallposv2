@@ -12,7 +12,10 @@ const { toServerRange, todayInMexico } = require('../utils/timezone');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const OPERATION_TYPES = ['entry', 'exit', 'purchase', 'purchase_cancelled', 'sale', 'return', 'adjustment', 'transfer_out', 'transfer_in'];
+const OPERATION_TYPES = [
+  'entry', 'exit', 'purchase', 'purchase_cancelled', 'purchase_return', 'purchase_return_cancelled',
+  'supplier_exchange_out', 'supplier_exchange_in', 'sale', 'return', 'adjustment', 'transfer_out', 'transfer_in',
+];
 
 const ADJUSTMENT_REASONS = [
   'Conteo físico',

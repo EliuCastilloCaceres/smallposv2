@@ -119,3 +119,36 @@ describe('ProductModal camera scan of SKU fields', () => {
     expect(JSON.parse(sent.variants)).toEqual([{ variant_id: 41, label: 'M', sku: '7501000444', stock: 3 }])
   })
 })
+
+// El costo se guarda con 6 decimales (spec 18, requisito 13)
+describe('ProductModal cost with decimals', () => {
+  const PRODUCT = { product_id: 9, name: 'Limonada', sku: 'LIM', purchase_price: 15.662222, sale_price: 25, uom: 'pza', is_variable: false }
+  const sent = () => Object.fromEntries(api.put.mock.calls.at(-1)[1].entries())
+
+  beforeEach(() => {
+    api.put.mockReset()
+    api.put.mockResolvedValue({ data: { data: PRODUCT } })
+    render(<ProductModal product={PRODUCT} categories={[]} providers={[]} branchId={1} onSaved={vi.fn()} onClose={vi.fn()} />)
+  })
+
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Guardar/ }))
+    await waitFor(() => expect(api.put).toHaveBeenCalled())
+  }
+
+  it('shows it with 2 decimals and does not send it when only another field changes', async () => {
+    expect(screen.getByLabelText(/Precio de compra/)).toHaveValue(15.66)
+    fireEvent.change(screen.getByLabelText(/Precio de venta/), { target: { value: '30' } })
+    await save()
+
+    expect(sent()).toMatchObject({ sale_price: '30' })
+    expect(sent()).not.toHaveProperty('purchase_price')
+  })
+
+  it('sends it when it is edited', async () => {
+    fireEvent.change(screen.getByLabelText(/Precio de compra/), { target: { value: '16' } })
+    await save()
+
+    expect(sent()).toMatchObject({ purchase_price: '16' })
+  })
+})

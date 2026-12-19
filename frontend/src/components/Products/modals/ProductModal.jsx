@@ -26,6 +26,10 @@ const EMPTY = {
 
 const EMPTY_VARIANT = { label: '', sku: '' }
 
+// El costo se guarda con 6 decimales y aquí se ve con 2
+// (specs/18-notas-de-proveedor.md, requisito 13)
+const costField = (product) => (product?.purchase_price == null ? '' : String(+Number(product.purchase_price).toFixed(2)))
+
 const VARIANTS_LOAD_ERROR = 'No se pudieron cargar las variantes. Cierra y vuelve a abrir el producto para poder guardarlo.'
 
 const ProductModal = ({ product, categories, branchId, providers, onSaved, onClose }) => {
@@ -99,7 +103,7 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
         description: product.description ?? '',
         category_id: product.category_id ?? '1',
         provider_id: product.provider_id ?? '1',
-        purchase_price: product.purchase_price ?? '',
+        purchase_price: costField(product),
         sale_price: product.sale_price ?? '',
         uom: product.uom ?? 'pza',
         color: product.color ?? '',
@@ -243,7 +247,8 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
       fd.append('description', form.description.trim())
       fd.append('category_id', form.category_id || '1') //sin categoria seleccionada -> sin categoria
       fd.append('provider_id', form.provider_id || '1') // sin proveedor -> proveedor genérico
-      fd.append('purchase_price', form.purchase_price)
+      // Sin editar no se manda, para no redondear el costo guardado
+      if (!isEdit || String(form.purchase_price) !== costField(product)) fd.append('purchase_price', form.purchase_price)
       fd.append('sale_price', form.sale_price)
       fd.append('uom', form.uom)
       fd.append('color', form.color.trim())

@@ -1,22 +1,26 @@
 // src/services/purchaseService.js
-// Módulo de compras (specs/14-modulo-de-compras.md).
+// Módulo de compras (specs/14-modulo-de-compras.md) y notas de venta de
+// proveedores (specs/18-notas-de-proveedor.md).
 //
 // - Una compra guarda proveedor, fecha, sucursal, método de pago (activos,
-//   sin Crédito), folio, notas y comprobante opcionales, su total (la suma
-//   de sus líneas) y quién la registró. Cada línea lleva producto, variante
-//   (obligatoria en un producto variable), cantidad, costo unitario y
-//   subtotal.
+//   sin Crédito), folio, notas y comprobante opcionales, su total y quién la
+//   registró. Cada línea lleva producto, variante (obligatoria en un producto
+//   variable), piezas pagadas y de regalo, costo unitario y subtotal.
+// - Puede llevar descuento, devoluciones al proveedor y cambios. Su total es
+//   el de la nota o, si no se capturó, el calculado: líneas − descuento −
+//   devoluciones. Las cuentas están en helpers/purchaseCalc.js.
 // - Al registrarla, en la misma transacción: cada línea entra al inventario
 //   de la sucursal ('purchase', ligada a la compra) y el costo de cada
-//   producto se recalcula con el promedio ponderado global (requisito 9).
+//   producto se recalcula con el promedio ponderado global. Después se
+//   aplican los cambios (sale y entra) y al final las devoluciones (salen).
 // - "Pagado desde caja": solo con Efectivo, de hoy y de una caja con sesión
 //   abierta de la sucursal. Se crea su salida en cash_movements, de tipo
 //   'purchase', por el total.
 // - El comprobante se puede agregar o reemplazar después de registrar la
 //   compra, mientras esté activa (specs/15-comprobante-despues-de-guardar.md);
 //   se guarda quién lo subió y cuándo.
-// - No se edita: se cancela con motivo. Cancelar revierte el inventario
-//   ('purchase_cancelled'), todo o nada, y no toca el costo. Si se pagó desde
+// - No se edita: se cancela con motivo. Cancelar revierte el inventario de
+//   líneas, cambios y devoluciones, todo o nada, y no toca el costo. Si se pagó desde
 //   caja y su sesión sigue abierta, registra el reingreso ('purchase_refund').
 // - Alcance por sucursal: un usuario con sucursal solo ve y registra las de
 //   la suya (lo resuelve el controller); el admin central ve todas.
@@ -31,10 +35,14 @@ const {
   isValidDate, toId, toFlag, optionalText, parseOptionalText, parseRecordDate,
   findPaymentMethod, findActiveProvider, assertActiveBranch, lockOpenSession, registerRefund,
 } = require('../helpers/cashOutflows');
+const {
+  round2, round6, roundTo, computeLines, computeTotals, weightedCost, exchangedCost,
+} = require('../helpers/purchaseCalc');
 
 const FOLIO_MAX = 50;
 const NOTES_MAX = 255;
 const REASON_MAX = 255;
+const DISCOUNT_CONCEPT_MAX = 100;
 const MAX_ITEMS = 200;
 const MOVEMENT_DESCRIPTION_MAX = 100; // cash_movements.description
 const STOCK_REASON_MAX = 255;         // inventory_movements.reason
@@ -43,76 +51,222 @@ const MAX_QUANTITY = 999999999.999;   // decimal(12,3)
 const PRODUCT_SEARCH_LIMIT = 10;
 const STATUSES = ['active', 'cancelled', 'all'];
 
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const COST_DECIMALS = 6;              // decimal(16,6)
 
 // ¿n tiene a lo más `decimals` decimales? (tolera el error del punto flotante)
 const hasDecimals = (n, decimals) => {
   const scaled = n * 10 ** decimals;
-  return Math.abs(scaled - Math.round(scaled)) < 1e-6;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-3;
 };
+
+const isEmpty = (value) => value === '' || value === null || value === undefined;
 
 // ─── Validaciones ─────────────────────────────────────────────────────────────
 
-const parseQuantity = (value, line) => {
-  const n = Number(value);
-  if (value === '' || value === null || value === undefined || !Number.isFinite(n) || n <= 0) {
-    throw new ValidationError(`Línea ${line}: la cantidad debe ser mayor a 0`);
-  }
-  if (!hasDecimals(n, 3)) throw new ValidationError(`Línea ${line}: la cantidad admite hasta 3 decimales`);
-  if (n > MAX_QUANTITY) throw new ValidationError(`Línea ${line}: la cantidad es demasiado grande`);
-  return Math.round(n * 1000) / 1000;
+// label: el renglón, para los mensajes ("Línea 2", "Cambio 1"…). Vacío = 0.
+const parseQuantity = (value, label, noun = 'la cantidad') => {
+  const n = isEmpty(value) ? 0 : Number(value);
+  if (!Number.isFinite(n) || n < 0) throw new ValidationError(`${label}: ${noun} no puede ser negativa`);
+  if (!hasDecimals(n, 3)) throw new ValidationError(`${label}: ${noun} admite hasta 3 decimales`);
+  if (n > MAX_QUANTITY) throw new ValidationError(`${label}: ${noun} es demasiado grande`);
+  return roundTo(n, 3);
 };
 
-const parseUnitCost = (value, line) => {
-  const n = Number(value);
-  if (value === '' || value === null || value === undefined || !Number.isFinite(n) || n <= 0) {
-    throw new ValidationError(`Línea ${line}: el costo unitario debe ser mayor a 0`);
-  }
-  if (!hasDecimals(n, 2)) throw new ValidationError(`Línea ${line}: el costo unitario admite hasta 2 decimales`);
-  if (n > MAX_AMOUNT) throw new ValidationError(`Línea ${line}: el costo unitario es demasiado grande`);
-  return round2(n);
+const parsePositiveQuantity = (value, label) => {
+  const n = parseQuantity(value, label);
+  if (n === 0) throw new ValidationError(`${label}: la cantidad debe ser mayor a 0`);
+  return n;
 };
 
-// Las líneas llegan como arreglo (JSON) o como texto JSON (multipart, con
-// comprobante). Valida su forma; los productos se validan con la BD después.
-const parseItems = (value) => {
-  let items = value;
+const parseAmount = (value, subject, decimals = 2) => {
+  const n = Number(value);
+  if (isEmpty(value) || !Number.isFinite(n) || n <= 0) throw new ValidationError(`${subject} debe ser mayor a 0`);
+  if (!hasDecimals(n, decimals)) throw new ValidationError(`${subject} admite hasta ${decimals} decimales`);
+  if (n > MAX_AMOUNT) throw new ValidationError(`${subject} es demasiado grande`);
+  return roundTo(n, decimals);
+};
+
+// Porcentaje de IEPS o IVA que se sumó a los costos, o null si no se sumó
+const parseRate = (value, name) => {
+  if (isEmpty(value)) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > 100) {
+    throw new ValidationError(`El porcentaje de ${name} debe ser mayor a 0 y hasta 100`);
+  }
+  if (!hasDecimals(n, 4)) throw new ValidationError(`El porcentaje de ${name} admite hasta 4 decimales`);
+  return roundTo(n, 4);
+};
+
+// Los renglones llegan como arreglo (JSON) o como texto JSON (multipart, con
+// comprobante)
+const parseList = (value, message) => {
+  let list = value;
   if (typeof value === 'string') {
-    try { items = JSON.parse(value); } catch { items = null; }
+    try { list = JSON.parse(value); } catch { list = null; }
   }
-  if (!Array.isArray(items)) throw new ValidationError('Las líneas de la compra no son válidas');
+  if (!Array.isArray(list)) throw new ValidationError(message);
+  return list;
+};
+
+// Producto y variante de un renglón; que existan se valida con la BD después
+const parseProduct = (productValue, variantValue, label) => {
+  const productId = toId(productValue);
+  if (!productId) throw new ValidationError(`${label}: el producto no existe o está inactivo`);
+  const variantId = isEmpty(variantValue) ? null : toId(variantValue);
+  if (!isEmpty(variantValue) && !variantId) {
+    throw new ValidationError(`${label}: la variante no existe o está inactiva`);
+  }
+  return { productId, variantId };
+};
+
+const productKey = ({ productId, variantId }) => `${productId}:${variantId ?? 0}`;
+
+// Líneas: quantity son las piezas pagadas y gift_quantity las de regalo. Una
+// línea sin piezas pagadas es solo un regalo: su costo se resuelve con la BD
+// (resolveGiftCosts), y unitCost es null si no se mandó.
+const parseItems = (value) => {
+  const items = parseList(value, 'Las líneas de la compra no son válidas');
   if (items.length === 0) throw new ValidationError('La compra debe tener al menos un producto');
   if (items.length > MAX_ITEMS) {
     throw new ValidationError(`La compra no puede tener más de ${MAX_ITEMS} productos`);
   }
 
   const seen = new Set();
-  return items.map((item, i) => {
-    const line = i + 1;
-    if (!item || typeof item !== 'object') throw new ValidationError(`Línea ${line}: no es válida`);
-    const productId = toId(item.product_id);
-    if (!productId) throw new ValidationError(`Línea ${line}: el producto no existe o está inactivo`);
-    const hasVariant = item.variant_id !== undefined && item.variant_id !== null && item.variant_id !== '';
-    const variantId = hasVariant ? toId(item.variant_id) : null;
-    if (hasVariant && !variantId) throw new ValidationError(`Línea ${line}: la variante no existe o está inactiva`);
-
-    const key = `${productId}:${variantId ?? 0}`;
-    if (seen.has(key)) throw new ValidationError(`Línea ${line}: el producto ya está en otra línea de la compra`);
+  const parsed = items.map((item, i) => {
+    const label = `Línea ${i + 1}`;
+    if (!item || typeof item !== 'object') throw new ValidationError(`${label}: no es válida`);
+    const product = parseProduct(item.product_id, item.variant_id, label);
+    const key = productKey(product);
+    if (seen.has(key)) throw new ValidationError(`${label}: el producto ya está en otra línea de la compra`);
     seen.add(key);
 
-    const quantity = parseQuantity(item.quantity, line);
-    const unitCost = parseUnitCost(item.unit_cost, line);
-    const subtotal = round2(quantity * unitCost);
-    if (subtotal > MAX_AMOUNT) throw new ValidationError(`Línea ${line}: el subtotal es demasiado grande`);
-    return { line, productId, variantId, quantity, unitCost, subtotal };
+    const quantity = parseQuantity(item.quantity, label);
+    const gift     = parseQuantity(item.gift_quantity, label, 'la cantidad de regalo');
+    if (quantity + gift === 0) throw new ValidationError(`${label}: la cantidad debe ser mayor a 0`);
+    const unitCost = quantity === 0 && isEmpty(item.unit_cost)
+      ? null
+      : parseAmount(item.unit_cost, `${label}: el costo unitario`, COST_DECIMALS);
+    const capturedCost = isEmpty(item.captured_cost)
+      ? unitCost
+      : parseAmount(item.captured_cost, `${label}: el costo capturado`, COST_DECIMALS);
+    if (quantity * (unitCost ?? 0) > MAX_AMOUNT) throw new ValidationError(`${label}: el subtotal es demasiado grande`);
+    return { label, ...product, quantity, gift, unitCost, capturedCost };
+  });
+  if (!parsed.some(i => i.quantity > 0)) {
+    throw new ValidationError('La compra debe tener al menos un producto pagado');
+  }
+  return parsed;
+};
+
+// Devoluciones / notas de crédito (spec 18, requisitos 16–18)
+const parseReturns = (value) => {
+  if (isEmpty(value)) return [];
+  const returns = parseList(value, 'Las devoluciones de la compra no son válidas');
+  if (returns.length > MAX_ITEMS) {
+    throw new ValidationError(`La compra no puede tener más de ${MAX_ITEMS} devoluciones`);
+  }
+  const seen = new Set();
+  return returns.map((item, i) => {
+    const label = `Devolución ${i + 1}`;
+    if (!item || typeof item !== 'object') throw new ValidationError(`${label}: no es válida`);
+    const product = parseProduct(item.product_id, item.variant_id, label);
+    const key = productKey(product);
+    if (seen.has(key)) throw new ValidationError(`${label}: el producto ya está en otra devolución`);
+    seen.add(key);
+    return {
+      label, ...product,
+      quantity: parsePositiveQuantity(item.quantity, label),
+      credited: parseAmount(item.credited_amount, `${label}: el monto acreditado`),
+    };
   });
 };
 
-// Productos y variantes de las líneas, activos y bien combinados. Bloquea las
+// Cambios (spec 18, requisitos 14, 15 y 18): sale product_id y entra
+// received_product_id o, si no se manda, el mismo producto y variante
+const parseExchanges = (value) => {
+  if (isEmpty(value)) return [];
+  const exchanges = parseList(value, 'Los cambios de la compra no son válidos');
+  if (exchanges.length > MAX_ITEMS) {
+    throw new ValidationError(`La compra no puede tener más de ${MAX_ITEMS} cambios`);
+  }
+  const seen = new Set();
+  const parsed = exchanges.map((item, i) => {
+    const label = `Cambio ${i + 1}`;
+    if (!item || typeof item !== 'object') throw new ValidationError(`${label}: no es válido`);
+    const out = parseProduct(item.product_id, item.variant_id, label);
+    const received = isEmpty(item.received_product_id)
+      ? out
+      : parseProduct(item.received_product_id, item.received_variant_id, label);
+    const key = `${productKey(out)}>${productKey(received)}`;
+    if (seen.has(key)) throw new ValidationError(`${label}: ya está en otro cambio de la compra`);
+    seen.add(key);
+    return { label, out, received, quantity: parsePositiveQuantity(item.quantity, label) };
+  });
+
+  // Entre productos distintos, el que sale no puede ser el que entra en otro
+  // cambio: el costo dependería del orden
+  const different = parsed.filter(e => e.out.productId !== e.received.productId);
+  const receivedIds = new Set(different.map(e => e.received.productId));
+  const chained = different.find(e => receivedIds.has(e.out.productId));
+  if (chained) {
+    throw new ValidationError(`${chained.label}: el producto que sale ya entra en otro cambio de la compra`);
+  }
+  return parsed;
+};
+
+// Descuento de la nota, con su concepto obligatorio (spec 18, requisito 10)
+const parseDiscount = (data) => {
+  const amount = isEmpty(data.discount_amount) || Number(data.discount_amount) === 0
+    ? 0
+    : parseAmount(data.discount_amount, 'El descuento');
+  const concept = parseOptionalText(
+    data.discount_concept, DISCOUNT_CONCEPT_MAX,
+    `El concepto del descuento no puede superar los ${DISCOUNT_CONCEPT_MAX} caracteres`
+  );
+  if (amount > 0 && !concept) throw new ValidationError('Escribe el concepto del descuento');
+  return { amount, concept: amount > 0 ? concept : null };
+};
+
+// Todo lo que se puede validar sin la BD: líneas, cambios, devoluciones,
+// impuestos, descuento y el total contra la nota (requisitos 19–21)
+const parseNote = (data) => {
+  const items         = parseItems(data.items);
+  const returns       = parseReturns(data.returns);
+  const exchanges     = parseExchanges(data.exchanges);
+  const discount      = parseDiscount(data);
+  const iepsRate      = parseRate(data.ieps_rate, 'IEPS');
+  const ivaRate       = parseRate(data.iva_rate, 'IVA');
+  const supplierTotal = isEmpty(data.supplier_total)
+    ? null
+    : parseAmount(data.supplier_total, 'El total según la nota');
+  const creditTotal   = round2(returns.reduce((sum, r) => sum + r.credited, 0));
+
+  const totals = computeTotals({
+    lines: computeLines(items, discount.amount), discountAmount: discount.amount, creditTotal, supplierTotal,
+  });
+  if (totals.subtotal > MAX_AMOUNT) throw new ValidationError('El total de la compra es demasiado grande');
+  if (discount.amount > 0 && discount.amount >= totals.subtotal) {
+    throw new ValidationError('El descuento debe ser menor al subtotal de la compra');
+  }
+  if (totals.calculatedTotal <= 0) {
+    throw new ValidationError('El total de la compra debe ser mayor a 0: revisa el descuento y las devoluciones');
+  }
+  if (totals.adjustmentType === 'difference' && !toFlag(data.confirm_difference)) {
+    const difference = Math.abs(totals.adjustmentAmount).toFixed(2);
+    throw new ValidationError(
+      `La diferencia contra la nota es de $${difference}. Revisa la captura y confírmala para guardar.`
+    );
+  }
+  return { items, returns, exchanges, discount, iepsRate, ivaRate, supplierTotal, creditTotal, totals };
+};
+
+// Productos y variantes de los renglones ([{ label, productId, variantId }] de
+// líneas, cambios y devoluciones), activos y bien combinados. Bloquea las
 // filas de los productos (FOR UPDATE, en orden de id para no cruzarse con
 // otra compra) porque su costo se recalcula en esta transacción. Devuelve
-// Map product_id → { name, purchase_price }.
-const lockLineProducts = async (conn, items) => {
+// { products: Map product_id → { name, purchase_price }, variants: Map
+// variant_id → { label } }.
+const lockProducts = async (conn, items) => {
   const productIds = [...new Set(items.map(i => i.productId))].sort((a, b) => a - b);
   const [productRows] = await conn.query(
     `SELECT product_id, name, is_variable, purchase_price, is_active
@@ -125,7 +279,7 @@ const lockLineProducts = async (conn, items) => {
   const variants = new Map();
   if (variantIds.length > 0) {
     const [variantRows] = await conn.query(
-      'SELECT variant_id, product_id, is_active FROM product_variants WHERE variant_id IN (?)',
+      'SELECT variant_id, product_id, label, is_active FROM product_variants WHERE variant_id IN (?)',
       [variantIds]
     );
     variantRows.forEach(v => variants.set(v.variant_id, v));
@@ -134,57 +288,89 @@ const lockLineProducts = async (conn, items) => {
   for (const item of items) {
     const product = products.get(item.productId);
     if (!product || !product.is_active) {
-      throw new ValidationError(`Línea ${item.line}: el producto no existe o está inactivo`);
+      throw new ValidationError(`${item.label}: el producto no existe o está inactivo`);
     }
     if (product.is_variable && item.variantId === null) {
-      throw new ValidationError(`Línea ${item.line}: elige la variante de «${product.name}»`);
+      throw new ValidationError(`${item.label}: elige la variante de «${product.name}»`);
     }
     if (!product.is_variable && item.variantId !== null) {
-      throw new ValidationError(`Línea ${item.line}: «${product.name}» no tiene variantes`);
+      throw new ValidationError(`${item.label}: «${product.name}» no tiene variantes`);
     }
     if (item.variantId !== null) {
       const variant = variants.get(item.variantId);
       if (!variant || !variant.is_active || variant.product_id !== item.productId) {
-        throw new ValidationError(`Línea ${item.line}: la variante no existe o está inactiva`);
+        throw new ValidationError(`${item.label}: la variante no existe o está inactiva`);
       }
     }
   }
-  return products;
+  return { products, variants };
 };
 
-// ─── Costo promedio ponderado (requisito 9) ───────────────────────────────────
-// Una vez por producto, con todas sus líneas de la compra:
-//   (E × C + Σ cantidad × costo) / (E + Σ cantidad)
-// E: existencia total del producto antes de las entradas de esta compra (todas
-// las sucursales y variantes). C: su costo actual. Si E ≤ 0 o C = 0, el costo
-// nuevo es el promedio de las líneas.
+// ─── Costos (spec 18, requisitos 8–15) ────────────────────────────────────────
 
-const weightedCost = ({ stock, currentCost, quantity, value }) => {
-  if (stock <= 0 || currentCost <= 0) return round2(value / quantity);
-  return round2((stock * currentCost + value) / (stock + quantity));
+// Un regalo de un producto que no se paga en la compra entra a su costo
+// actual; si no tiene, al que se capturó (requisito 9). El de otra variante de
+// un producto pagado no lleva costo propio (requisito 8).
+const resolveGiftCosts = (items, products) => {
+  const paidProducts = new Set(items.filter(i => i.quantity > 0).map(i => i.productId));
+  return items.map(item => {
+    if (item.quantity > 0) return item;
+    if (paidProducts.has(item.productId)) return { ...item, unitCost: 0, capturedCost: null };
+    const product = products.get(item.productId);
+    const currentCost = Number(product.purchase_price);
+    if (currentCost > 0) return { ...item, unitCost: currentCost, capturedCost: null };
+    if (item.unitCost === null) {
+      throw new ValidationError(`${item.label}: «${product.name}» no tiene costo, captura uno para su regalo`);
+    }
+    return item;
+  });
 };
 
-// Map product_id → { before, after }. Se llama antes de aplicar las entradas.
-const computeNewCosts = async (conn, items, products) => {
-  const byProduct = new Map();
-  for (const item of items) {
-    const acc = byProduct.get(item.productId) ?? { quantity: 0, value: 0 };
-    acc.quantity += item.quantity;
-    acc.value    += item.quantity * item.unitCost;
-    byProduct.set(item.productId, acc);
-  }
-
-  const [stockRows] = await conn.query(
+// Map product_id → existencia en todas las sucursales y variantes
+const loadStock = async (conn, productIds) => {
+  const [rows] = await conn.query(
     `SELECT product_id, COALESCE(SUM(quantity), 0) AS stock
        FROM inventory_stock WHERE product_id IN (?) GROUP BY product_id`,
-    [[...byProduct.keys()]]
+    [productIds]
   );
-  const stockByProduct = new Map(stockRows.map(r => [r.product_id, Number(r.stock)]));
+  return new Map(rows.map(r => [r.product_id, Number(r.stock)]));
+};
 
+const groupBy = (list, idOf) => {
+  const groups = new Map();
+  for (const item of list) groups.set(idOf(item), [...(groups.get(idOf(item)) ?? []), item]);
+  return groups;
+};
+
+// Costo de los productos de las líneas, una vez por producto con todas sus
+// líneas (requisito 12). stock: la existencia antes de esta compra. Devuelve
+// Map product_id → { before, after, received }.
+const computeLineCosts = (lines, products, stock) => {
   const costs = new Map();
-  for (const [productId, { quantity, value }] of byProduct) {
-    const before = Number(products.get(productId).purchase_price);
-    const after  = weightedCost({ stock: stockByProduct.get(productId) ?? 0, currentCost: before, quantity, value });
+  for (const [productId, group] of groupBy(lines, l => l.productId)) {
+    const before   = Number(products.get(productId).purchase_price);
+    const received = group.reduce((sum, l) => sum + l.received, 0);
+    const value    = group.reduce((sum, l) => sum + l.value, 0);
+    const after    = weightedCost({ stock: stock.get(productId) ?? 0, currentCost: before, quantity: received, value });
+    costs.set(productId, { before, after, received });
+  }
+  return costs;
+};
+
+// Costo de los productos que entran en un cambio por otro producto: toman el
+// del que sale, con las existencias y los costos que dejan las líneas
+// (requisito 15). Devuelve Map product_id → { before, after }.
+const computeExchangeCosts = (exchanges, products, stock, lineCosts) => {
+  const costAfterLines = (id) => lineCosts.get(id)?.after ?? Number(products.get(id).purchase_price);
+  const different = exchanges.filter(e => e.out.productId !== e.received.productId);
+  const costs = new Map();
+  for (const [productId, group] of groupBy(different, e => e.received.productId)) {
+    const before = costAfterLines(productId);
+    const after  = exchangedCost({
+      stock:       (stock.get(productId) ?? 0) + (lineCosts.get(productId)?.received ?? 0),
+      currentCost: before,
+      entries:     group.map(e => ({ quantity: e.quantity, cost: costAfterLines(e.out.productId) })),
+    });
     costs.set(productId, { before, after });
   }
   return costs;
@@ -195,6 +381,8 @@ const computeNewCosts = async (conn, items, products) => {
 const DETAIL_SQL = `
   SELECT p.purchase_id, DATE_FORMAT(p.purchase_date, '%Y-%m-%d') AS purchase_date,
          p.total, p.folio, p.notes, p.status,
+         p.subtotal, p.ieps_rate, p.iva_rate, p.discount_amount, p.discount_concept, p.credit_total,
+         p.calculated_total, p.supplier_total, p.adjustment_amount, p.adjustment_type,
          p.branch_id, b.name AS branch_name,
          p.provider_id, pv.name AS provider_name,
          p.payment_method_id, pm.name AS payment_method_name, pm.code AS payment_method_code,
@@ -220,7 +408,8 @@ const DETAIL_SQL = `
 const ITEMS_SQL = `
   SELECT pi.purchase_item_id, pi.product_id, pr.name AS product_name, pr.sku, pr.uom,
          pi.variant_id, v.label AS variant_label, v.sku AS variant_sku,
-         pi.quantity, pi.unit_cost, pi.subtotal, pi.cost_before, pi.cost_after
+         pi.quantity, pi.gift_quantity, pi.captured_cost, pi.unit_cost, pi.subtotal, pi.discount_amount,
+         pi.cost_before, pi.cost_after
     FROM purchase_items pi
     JOIN products pr              ON pr.product_id = pi.product_id
     LEFT JOIN product_variants v  ON v.variant_id = pi.variant_id
@@ -228,10 +417,45 @@ const ITEMS_SQL = `
    ORDER BY pi.purchase_item_id
 `;
 
-const toDetail = (r, items) => ({
+const RETURNS_SQL = `
+  SELECT t.purchase_return_id, t.product_id, pr.name AS product_name, pr.uom,
+         t.variant_id, v.label AS variant_label, t.quantity, t.credited_amount
+    FROM purchase_returns t
+    JOIN products pr              ON pr.product_id = t.product_id
+    LEFT JOIN product_variants v  ON v.variant_id = t.variant_id
+   WHERE t.purchase_id = ?
+   ORDER BY t.purchase_return_id
+`;
+
+const EXCHANGES_SQL = `
+  SELECT e.purchase_exchange_id, e.quantity,
+         e.product_id, pr.name AS product_name, pr.uom, e.variant_id, v.label AS variant_label,
+         e.received_product_id, rp.name AS received_product_name,
+         e.received_variant_id, rv.label AS received_variant_label,
+         e.received_cost_before, e.received_cost_after
+    FROM purchase_exchanges e
+    JOIN products pr              ON pr.product_id = e.product_id
+    JOIN products rp              ON rp.product_id = e.received_product_id
+    LEFT JOIN product_variants v  ON v.variant_id = e.variant_id
+    LEFT JOIN product_variants rv ON rv.variant_id = e.received_variant_id
+   WHERE e.purchase_id = ?
+   ORDER BY e.purchase_exchange_id
+`;
+
+const toDetail = (r, { items, returns, exchanges }) => ({
   purchase_id:         r.purchase_id,
   purchase_date:       r.purchase_date,
   total:               r.total,
+  subtotal:            r.subtotal,
+  ieps_rate:           r.ieps_rate,
+  iva_rate:            r.iva_rate,
+  discount_amount:     r.discount_amount,
+  discount_concept:    r.discount_concept,
+  credit_total:        r.credit_total,
+  calculated_total:    r.calculated_total,
+  supplier_total:      r.supplier_total,
+  adjustment_amount:   r.adjustment_amount,
+  adjustment_type:     r.adjustment_type,
   folio:               r.folio,
   notes:               r.notes,
   status:              r.status,
@@ -260,6 +484,8 @@ const toDetail = (r, items) => ({
   cancelled_by_name:   r.status === 'cancelled' ? r.cancelled_by_name : null,
   refund_registered:   r.refund_cash_movement_id !== null,
   items,
+  returns,
+  exchanges,
 });
 
 // branchId null = cualquier sucursal (admin central). Una compra de otra
@@ -273,10 +499,14 @@ const findPurchase = async (conn, { purchaseId, branchId = null }) => {
   return rows[0];
 };
 
-const loadDetail = async (conn, row) => {
-  const [items] = await conn.query(ITEMS_SQL, [row.purchase_id]);
-  return toDetail(row, items);
+const loadLines = async (conn, purchaseId) => {
+  const [items]     = await conn.query(ITEMS_SQL, [purchaseId]);
+  const [returns]   = await conn.query(RETURNS_SQL, [purchaseId]);
+  const [exchanges] = await conn.query(EXCHANGES_SQL, [purchaseId]);
+  return { items, returns, exchanges };
 };
+
+const loadDetail = async (conn, row) => toDetail(row, await loadLines(conn, row.purchase_id));
 
 const getPurchaseById = async ({ purchaseId, branchId = null }) =>
   loadDetail(db, await findPurchase(db, { purchaseId, branchId }));
@@ -481,6 +711,19 @@ const searchProducts = async ({ branchId = null, search }) => {
 
 // ─── Registro ─────────────────────────────────────────────────────────────────
 
+// Aplica un movimiento de stock de la compra. Si falta stock, responde 409 con
+// shortageMessage(name).
+const moveStock = async (conn, movement, name, shortageMessage) => {
+  try {
+    await stockService.applyStockMovement(conn, movement);
+  } catch (err) {
+    if (!(err instanceof InsufficientStockError)) throw err;
+    throw new ConflictError(shortageMessage(name));
+  }
+};
+
+const withVariant = (name, label) => (label ? `${name} (${label})` : name);
+
 // canReadPurchases: sin purchases.read (el cajero) solo se aceptan compras
 // pagadas desde caja (requisito 28). receipt: { fileName, originalName } del
 // comprobante ya guardado, o null.
@@ -496,9 +739,10 @@ const createPurchase = async ({ branchId, userId, canReadPurchases, data, receip
   if (paidFromRegister && purchaseDate !== todayInMexico()) {
     throw new ValidationError('Una compra pagada desde caja es de hoy');
   }
-  const items = parseItems(data.items);
-  const total = round2(items.reduce((sum, i) => sum + i.subtotal, 0));
-  if (total > MAX_AMOUNT) throw new ValidationError('El total de la compra es demasiado grande');
+  const {
+    items: parsedItems, returns, exchanges, discount, iepsRate, ivaRate, supplierTotal, creditTotal, totals,
+  } = parseNote(data);
+  const { total } = totals;
 
   const conn = await db.getConnection();
   try {
@@ -518,18 +762,32 @@ const createPurchase = async ({ branchId, userId, canReadPurchases, data, receip
       sessionId = await lockOpenSession(conn, { cashRegisterId: data.cash_register_id, branchId });
     }
 
-    const products = await lockLineProducts(conn, items);
-    // Antes de las entradas: E es la existencia previa a esta compra
-    const costs = await computeNewCosts(conn, items, products);
+    const { products, variants } = await lockProducts(conn, [
+      ...parsedItems,
+      ...exchanges.flatMap(e => [{ label: e.label, ...e.out }, { label: e.label, ...e.received }]),
+      ...returns,
+    ]);
+    // Los regalos toman el costo de su producto, ya bloqueado. No cambian lo
+    // que se paga, así que los totales siguen valiendo
+    const items = computeLines(resolveGiftCosts(parsedItems, products), discount.amount);
+
+    // Antes de las entradas: la existencia previa a esta compra
+    const stock         = await loadStock(conn, [...products.keys()]);
+    const costs         = computeLineCosts(items, products, stock);
+    const exchangeCosts = computeExchangeCosts(exchanges, products, stock, costs);
 
     // Con comprobante, lo subió quien registra, a la hora del registro
     const [result] = await conn.query(
       `INSERT INTO purchases
-         (branch_id, purchase_date, provider_id, payment_method_id, folio, notes, total,
+         (branch_id, purchase_date, provider_id, payment_method_id, folio, notes,
+          subtotal, ieps_rate, iva_rate, discount_amount, discount_concept, credit_total,
+          calculated_total, supplier_total, adjustment_amount, adjustment_type, total,
           receipt_file, receipt_name, receipt_uploaded_by, receipt_uploaded_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, CURRENT_TIMESTAMP), ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, CURRENT_TIMESTAMP), ?)`,
       [
-        branchId, purchaseDate, provider.provider_id, paymentMethod.payment_method_id, folio, notes, total,
+        branchId, purchaseDate, provider.provider_id, paymentMethod.payment_method_id, folio, notes,
+        totals.subtotal, iepsRate, ivaRate, discount.amount, discount.concept, creditTotal,
+        totals.calculatedTotal, supplierTotal, totals.adjustmentAmount, totals.adjustmentType, total,
         receipt?.fileName ?? null, receipt?.originalName ?? null, receipt ? userId : null,
         receipt?.fileName ?? null, userId,
       ]
@@ -538,31 +796,62 @@ const createPurchase = async ({ branchId, userId, canReadPurchases, data, receip
 
     await conn.query(
       `INSERT INTO purchase_items
-         (purchase_id, product_id, variant_id, quantity, unit_cost, subtotal, cost_before, cost_after)
+         (purchase_id, product_id, variant_id, quantity, gift_quantity, captured_cost, unit_cost,
+          subtotal, discount_amount, cost_before, cost_after)
        VALUES ?`,
       [items.map(i => [
-        purchaseId, i.productId, i.variantId, i.quantity, i.unitCost, i.subtotal,
-        costs.get(i.productId).before, costs.get(i.productId).after,
+        purchaseId, i.productId, i.variantId, i.quantity, i.gift, i.capturedCost, i.unitCost,
+        i.subtotal, round6(i.discount), costs.get(i.productId).before, costs.get(i.productId).after,
       ])]
     );
+    if (exchanges.length > 0) {
+      await conn.query(
+        `INSERT INTO purchase_exchanges
+           (purchase_id, product_id, variant_id, received_product_id, received_variant_id, quantity,
+            received_cost_before, received_cost_after)
+         VALUES ?`,
+        [exchanges.map(e => {
+          const cost = e.out.productId === e.received.productId ? null : exchangeCosts.get(e.received.productId);
+          return [
+            purchaseId, e.out.productId, e.out.variantId, e.received.productId, e.received.variantId, e.quantity,
+            cost?.before ?? null, cost?.after ?? null,
+          ];
+        })]
+      );
+    }
+    if (returns.length > 0) {
+      await conn.query(
+        'INSERT INTO purchase_returns (purchase_id, product_id, variant_id, quantity, credited_amount) VALUES ?',
+        [returns.map(r => [purchaseId, r.productId, r.variantId, r.quantity, r.credited])]
+      );
+    }
 
-    for (const [productId, { after }] of costs) {
+    // Un producto de las líneas que además entra en un cambio queda con el
+    // costo de después del cambio
+    for (const [productId, { after }] of new Map([...costs, ...exchangeCosts])) {
       await conn.query('UPDATE products SET purchase_price = ? WHERE product_id = ?', [after, productId]);
     }
 
-    const stockReason = `Compra #${purchaseId} – ${provider.name}`.slice(0, STOCK_REASON_MAX);
-    for (const item of items) {
-      await stockService.applyStockMovement(conn, {
-        branchId,
-        productId:     item.productId,
-        variantId:     item.variantId,
-        delta:         item.quantity,
-        operationType: 'purchase',
-        reason:        stockReason,
-        referenceId:   purchaseId,
-        referenceType: 'purchase',
-        userId,
-      });
+    const source = `#${purchaseId} – ${provider.name}`;
+    const move = ({ productId, variantId }, delta, operationType, reason, shortageMessage) => moveStock(conn, {
+      branchId, productId, variantId, delta, operationType,
+      reason:        `${reason} ${source}`.slice(0, STOCK_REASON_MAX),
+      referenceId:   purchaseId,
+      referenceType: 'purchase',
+      userId,
+    }, withVariant(products.get(productId).name, variants.get(variantId)?.label), shortageMessage);
+
+    // Primero las entradas, después los cambios y al final las devoluciones
+    // (spec 18, requisito 18)
+    for (const item of items) await move(item, item.received, 'purchase', 'Compra');
+    for (const { out, received, quantity } of exchanges) {
+      await move(out, -quantity, 'supplier_exchange_out', 'Cambio en la compra',
+        name => `No hay stock suficiente de «${name}» para cambiarlo.`);
+      await move(received, quantity, 'supplier_exchange_in', 'Cambio en la compra');
+    }
+    for (const item of returns) {
+      await move(item, -item.quantity, 'purchase_return', 'Devolución en la compra',
+        name => `No hay stock suficiente de «${name}» para devolverlo al proveedor.`);
     }
 
     if (paidFromRegister) {
@@ -615,35 +904,42 @@ const cancelPurchase = async ({ purchaseId, branchId = null, userId, reason }) =
     if (!purchase) throw new NotFoundError('Compra no encontrada');
     if (purchase.status === 'cancelled') throw new ValidationError('La compra ya está cancelada');
 
-    // Reversión del inventario, todo o nada (requisito 17): si a una línea le
-    // falta stock, el rollback deshace las salidas que ya se aplicaron
-    const [items] = await conn.query(
-      `SELECT pi.product_id, pi.variant_id, pi.quantity, pr.name, v.label
-         FROM purchase_items pi
-         JOIN products pr             ON pr.product_id = pi.product_id
-         LEFT JOIN product_variants v ON v.variant_id = pi.variant_id
-        WHERE pi.purchase_id = ?
-        ORDER BY pi.purchase_item_id`,
-      [purchase.purchase_id]
+    // Reversión del inventario, todo o nada: primero vuelve a entrar lo que
+    // salió por devoluciones y cambios, y después sale lo que entró (spec 18,
+    // requisito 22). Si falta stock, el rollback deshace lo ya aplicado
+    const { items, returns, exchanges } = await loadLines(conn, purchase.purchase_id);
+    const revert = ({ productId, variantId, name }, delta, operationType, reason) => moveStock(conn, {
+      branchId:      purchase.branch_id,
+      productId, variantId, delta, operationType,
+      reason:        `${reason} de la compra #${purchase.purchase_id}`,
+      referenceId:   purchase.purchase_id,
+      referenceType: 'purchase',
+      userId,
+    }, name, n => `No hay stock suficiente de «${n}» para revertir la compra.`);
+
+    const productOf = (r) => ({
+      productId: r.product_id, variantId: r.variant_id, name: withVariant(r.product_name, r.variant_label),
+    });
+    const receivedOf = (e) => ({
+      productId: e.received_product_id, variantId: e.received_variant_id,
+      name: withVariant(e.received_product_name, e.received_variant_label),
+    });
+    // Un cambio por el mismo producto no movió el stock
+    const moved = exchanges.filter(
+      e => e.product_id !== e.received_product_id || e.variant_id !== e.received_variant_id
     );
-    for (const item of items) {
-      try {
-        await stockService.applyStockMovement(conn, {
-          branchId:      purchase.branch_id,
-          productId:     item.product_id,
-          variantId:     item.variant_id,
-          delta:         -Number(item.quantity),
-          operationType: 'purchase_cancelled',
-          reason:        `Cancelación de la compra #${purchase.purchase_id}`,
-          referenceId:   purchase.purchase_id,
-          referenceType: 'purchase',
-          userId,
-        });
-      } catch (err) {
-        if (!(err instanceof InsufficientStockError)) throw err;
-        const name = item.label ? `${item.name} (${item.label})` : item.name;
-        throw new ConflictError(`No hay stock suficiente de «${name}» para revertir la compra.`);
-      }
+
+    for (const r of returns) {
+      await revert(productOf(r), Number(r.quantity), 'purchase_return_cancelled', 'Cancelación de la devolución');
+    }
+    for (const e of moved) {
+      await revert(productOf(e), Number(e.quantity), 'supplier_exchange_in', 'Cancelación del cambio');
+    }
+    for (const e of moved) {
+      await revert(receivedOf(e), -Number(e.quantity), 'supplier_exchange_out', 'Cancelación del cambio');
+    }
+    for (const i of items) {
+      await revert(productOf(i), -(Number(i.quantity) + Number(i.gift_quantity)), 'purchase_cancelled', 'Cancelación');
     }
 
     const { refund, refundMovementId } = await registerRefund(conn, {

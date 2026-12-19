@@ -1,7 +1,7 @@
 // src/components/Purchases/modals/PurchaseFormModal.test.jsx
 // Formulario de nueva compra con la API simulada (spec 14, T7): el buscador,
 // el SKU exacto del lector de códigos de barras, las variantes, la suma de la
-// cantidad al repetir, el costo inicial, subtotales y total, "Pagado desde
+// cantidad al repetir, el costo inicial vacío, subtotales y total, "Pagado desde
 // caja" solo con Efectivo y con la caja, y lo que se manda.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,7 +87,7 @@ describe('PurchaseFormModal', () => {
     mockProducts({ coca: [SODA], 'COC-600': [SODA], agua: [NEW_ITEM], 'PLY-M': [SHIRT], PLY: [SHIRT] })
   })
 
-  it('searches products and adds the chosen one with its current cost as the unit cost', async () => {
+  it('searches products and adds the chosen one with its current cost in sight and the unit cost empty', async () => {
     renderForm()
 
     await pickProduct('coca', /Coca-Cola 600 ml/)
@@ -95,7 +95,8 @@ describe('PurchaseFormModal', () => {
     expect(api.get).toHaveBeenCalledWith('purchases/products', { params: { search: 'coca' } })
     expect(within(lines()).getByText('Coca-Cola 600 ml')).toBeInTheDocument()
     expect(screen.getByLabelText('Cantidad de Coca-Cola 600 ml')).toHaveValue(1)
-    expect(screen.getByLabelText('Costo unitario de Coca-Cola 600 ml')).toHaveValue(12.5)
+    expect(screen.getByLabelText('Costo unitario de Coca-Cola 600 ml')).toHaveValue(null)
+    expect(lines()).toHaveTextContent(`Costo actual ${money(12.5)}`)
     expect(searchBox()).toHaveValue('')
   })
 
@@ -140,13 +141,14 @@ describe('PurchaseFormModal', () => {
     change('Cantidad de Coca-Cola 600 ml', '24')
     change('Costo unitario de Coca-Cola 600 ml', '9.5')
     change('Cantidad de Playera básica (CH)', '2')
+    change('Costo unitario de Playera básica (CH)', '50')
 
     expect(screen.getByLabelText('Subtotal de Coca-Cola 600 ml')).toHaveTextContent(money(228))
     expect(screen.getByLabelText('Subtotal de Playera básica (CH)')).toHaveTextContent(money(100))
-    expect(screen.getByLabelText('Total de la compra')).toHaveTextContent(money(328))
+    expect(screen.getByLabelText('Total a pagar')).toHaveTextContent(money(328))
 
     fireEvent.click(screen.getByRole('button', { name: 'Quitar Playera básica (CH)' }))
-    expect(screen.getByLabelText('Total de la compra')).toHaveTextContent(money(228))
+    expect(screen.getByLabelText('Total a pagar')).toHaveTextContent(money(228))
   })
 
   it('offers "Pagado desde caja" only with Efectivo, and then asks for the register', () => {
@@ -172,6 +174,7 @@ describe('PurchaseFormModal', () => {
     change(/Método de pago/, '10')
     change('Cantidad de Coca-Cola 600 ml', '24')
     change('Costo unitario de Coca-Cola 600 ml', '9.5')
+    change('Costo unitario de Playera básica (CH)', '50')
     change(/Folio/, ' F-100 ')
     change(/Notas/, ' Faltó una caja ')
 
@@ -182,8 +185,8 @@ describe('PurchaseFormModal', () => {
       purchase_date: todayInAppTimezone(), provider_id: '4', payment_method_id: '10',
       folio: 'F-100', notes: 'Faltó una caja',
       items: [
-        { product_id: 20, variant_id: null, quantity: 24, unit_cost: 9.5 },
-        { product_id: 30, variant_id: 301,  quantity: 1,  unit_cost: 50 },
+        { product_id: 20, variant_id: null, quantity: 24, gift_quantity: 0, unit_cost: 9.5, captured_cost: 9.5 },
+        { product_id: 30, variant_id: 301,  quantity: 1,  gift_quantity: 0, unit_cost: 50,  captured_cost: 50 },
       ],
     })
   })
@@ -191,6 +194,7 @@ describe('PurchaseFormModal', () => {
   it('sends the register of a purchase paid from it', async () => {
     renderForm()
     await pickProduct('coca', /Coca-Cola 600 ml/)
+    change('Costo unitario de Coca-Cola 600 ml', '12.5')
     change(/Proveedor/, '4')
     change(/Método de pago/, '8')
     fireEvent.click(screen.getByRole('checkbox', { name: /Pagado desde caja/ }))
@@ -215,6 +219,7 @@ describe('PurchaseFormModal', () => {
   it('sends the branch of the POS with its register and cash', async () => {
     renderForm({ options: OPTIONS, posRegister: { branchId: 2, cashRegisterId: 5, name: 'Caja Norte' } })
     await pickProduct('coca', /Coca-Cola 600 ml/)
+    change('Costo unitario de Coca-Cola 600 ml', '12.5')
     change(/Proveedor/, '4')
 
     fireEvent.click(screen.getByRole('button', { name: /Registrar compra/ }))
@@ -246,6 +251,7 @@ describe('PurchaseFormModal', () => {
     api.post.mockRejectedValue({ response: { data: { message: 'Línea 1: el producto no existe o está inactivo' } } })
     renderForm()
     await pickProduct('coca', /Coca-Cola 600 ml/)
+    change('Costo unitario de Coca-Cola 600 ml', '12.5')
     change(/Proveedor/, '4')
     change(/Método de pago/, '10')
 

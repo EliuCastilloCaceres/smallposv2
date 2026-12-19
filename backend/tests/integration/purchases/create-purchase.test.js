@@ -216,7 +216,7 @@ describe('purchase validations', () => {
     ['a quantity of 0',           () => validPurchase([line({ quantity: 0 })]),                        'Línea 1: la cantidad debe ser mayor a 0'],
     ['a quantity with 4 decimals', () => validPurchase([line({ quantity: 1.0001 })]),                  'Línea 1: la cantidad admite hasta 3 decimales'],
     ['a cost of 0',               () => validPurchase([line(), line({ product_id: variable.productId, variant_id: variable.variantIds[0], unit_cost: 0 })]), 'Línea 2: el costo unitario debe ser mayor a 0'],
-    ['a cost with 3 decimals',    () => validPurchase([line({ unit_cost: 8.333 })]),                   'Línea 1: el costo unitario admite hasta 2 decimales'],
+    ['a cost with 7 decimals',    () => validPurchase([line({ unit_cost: 8.3333333 })]),               'Línea 1: el costo unitario admite hasta 6 decimales'],
     ['the same product twice',    () => validPurchase([line(), line({ quantity: 2 })]),                'Línea 2: el producto ya está en otra línea de la compra'],
     ['a variable product without variant', () => validPurchase([line({ product_id: variable.productId })]), /Línea 1: elige la variante de/],
     ['a simple product with a variant',    () => validPurchase([line({ variant_id: variable.variantIds[0] })]), /Línea 1: .* no tiene variantes/],
@@ -324,12 +324,12 @@ describe('weighted average cost', () => {
     expect(await productCost(product.productId)).toBe(7.5);
   });
 
-  it('rounds the new cost to the cent: 2 at $10 and 1 at $11 give $10.33', async () => {
+  it('keeps 6 decimals of the new cost: 2 at $10 and 1 at $11 give 10.333333', async () => {
     const product = await createTestProduct({ purchasePrice: 10, stock: 2 });
 
     await post(tokens.supervisor, validPurchase([{ product_id: product.productId, quantity: 1, unit_cost: 11 }]));
 
-    expect(await productCost(product.productId)).toBe(10.33);
+    expect(await productCost(product.productId)).toBe(10.333333);
   });
 });
 

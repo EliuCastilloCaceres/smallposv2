@@ -194,3 +194,59 @@ describe('PurchaseDetailModal', () => {
     })
   })
 })
+
+// Notas de venta de proveedores (spec 18, T4)
+describe('PurchaseDetailModal with a supplier note', () => {
+  const NOTE = {
+    ...PURCHASE, total: 419.5, subtotal: 500, ieps_rate: 8, iva_rate: null,
+    discount_amount: 40, discount_concept: 'Pronto pago', credit_total: 40,
+    calculated_total: 420, supplier_total: 419.5, adjustment_amount: -0.5, adjustment_type: 'rounding',
+    items: [
+      { ...PURCHASE.items[0], quantity: 24, gift_quantity: 12, unit_cost: 20.833333, subtotal: 500 },
+      { ...PURCHASE.items[1], quantity: 0, gift_quantity: 3, unit_cost: 50, subtotal: 0 },
+    ],
+    returns: [{ purchase_return_id: 1, product_name: 'Coca-Cola 600 ml', variant_label: null, uom: 'pza', quantity: 2, credited_amount: 40 }],
+    exchanges: [
+      { purchase_exchange_id: 1, product_id: 1, variant_id: null, product_name: 'Sprite', variant_label: null, uom: 'pza',
+        received_product_id: 1, received_variant_id: null, received_product_name: 'Sprite', received_variant_label: null,
+        quantity: 1, received_cost_before: null, received_cost_after: null },
+      { purchase_exchange_id: 2, product_id: 1, variant_id: null, product_name: 'Sprite', variant_label: null, uom: 'pza',
+        received_product_id: 2, received_variant_id: null, received_product_name: 'Fanta', received_variant_label: null,
+        quantity: 2, received_cost_before: 15, received_cost_after: 16 },
+    ],
+  }
+  const rows = (name) => within(screen.getByRole('list', { name })).getAllByRole('listitem')
+
+  it('shows the gifts, the taxes, the exchanges and the returns', async () => {
+    await renderDetail({ purchase: NOTE })
+
+    expect(screen.getByText('Costos con IEPS 8% sumados.')).toBeInTheDocument()
+    expect(rows('Productos de la compra')[0]).toHaveTextContent(`24 pza × ${money(20.83)} + 12 de regalo`)
+    expect(rows('Productos de la compra')[1]).toHaveTextContent('3 pza de regalo')
+    expect(rows('Cambios')[0]).toHaveTextContent('Entra el mismo producto')
+    expect(rows('Cambios')[1]).toHaveTextContent(`Entra Fanta`)
+    expect(rows('Cambios')[1]).toHaveTextContent(`${money(15)} → ${money(16)}`)
+    expect(rows('Devoluciones')[0]).toHaveTextContent(money(-40))
+  })
+
+  it('shows how the total was reached', async () => {
+    await renderDetail({ purchase: NOTE })
+
+    const labels = screen.getAllByRole('term').map(t => [t.textContent, t.nextSibling.textContent])
+    expect(labels).toEqual([
+      ['Subtotal', money(500)], ['Descuento (Pronto pago)', money(-40)], ['Devoluciones', money(-40)],
+      ['Total calculado', money(420)], ['Total según la nota', money(419.5)], ['Ajuste por redondeo', money(-0.5)],
+      ['Total a pagar', money(419.5)],
+    ])
+  })
+
+  it('shows no summary for a purchase whose total is the sum of its lines', async () => {
+    await renderDetail({ purchase: {
+      ...PURCHASE, subtotal: 328, discount_amount: 0, credit_total: 0, calculated_total: 328, supplier_total: null,
+      adjustment_type: null, returns: [], exchanges: [],
+    } })
+
+    expect(screen.queryAllByRole('term')).toHaveLength(0)
+    expect(screen.queryByRole('list', { name: 'Cambios' })).not.toBeInTheDocument()
+  })
+})

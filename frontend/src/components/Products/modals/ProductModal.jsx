@@ -26,11 +26,17 @@ const EMPTY = {
 
 const EMPTY_VARIANT = { label: '', sku: '' }
 
+const VARIANTS_LOAD_ERROR = 'No se pudieron cargar las variantes. Cierra y vuelve a abrir el producto para poder guardarlo.'
+
 const ProductModal = ({ product, categories, branchId, providers, onSaved, onClose }) => {
   const isEdit = !!product
 
   const [form, setForm] = useState(EMPTY)
   const [variants, setVariants] = useState([{ ...EMPTY_VARIANT }])
+  // Variantes guardadas del producto: 'ready', 'loading' o 'error'. Al guardar,
+  // el backend desactiva las que no van en la lista, así que sin cargarlas no
+  // se puede guardar.
+  const [variantsStatus, setVariantsStatus] = useState(product?.is_variable ? 'loading' : 'ready')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState(null)
   const [focusIdx, setFocusIdx] = useState(null) // fila que debe recibir foco tras insertarse
@@ -85,6 +91,7 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
   }, [onClose])
 
   useEffect(() => {
+    let ignore = false // respuesta de un producto que ya no es el del modal
     if (product) {
       setForm({
         name: product.name ?? '',
@@ -101,9 +108,11 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
       setExistingImage(product.image ?? null)
       setImageFile(null) // por si el modal se reabre con otro producto
       // Cargar variantes existentes en edición
+      setVariantsStatus(product.is_variable ? 'loading' : 'ready')
       if (product.is_variable) {
         api.get(`products/${product.product_id}/variants?branch_id=${branchId}`)
           .then(({ data }) => {
+            if (ignore) return
             if (data.data?.length > 0) {
               setVariants(data.data.map(v => ({
                 variant_id: v.variant_id,
@@ -112,10 +121,16 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
                 stock: v.stock ?? 0,
               })))
             }
+            setVariantsStatus('ready')
           })
-          .catch(() => { })
+          .catch(() => {
+            if (ignore) return
+            setVariantsStatus('error')
+            setError(VARIANTS_LOAD_ERROR)
+          })
       }
     }
+    return () => { ignore = true }
   }, [product])
 
   const handleChange = (e) => {
@@ -186,6 +201,11 @@ const ProductModal = ({ product, categories, branchId, providers, onSaved, onClo
     // ── Limpiar y validar variantes ──
     let cleanVariants = []
     if (form.is_variable) {
+      if (variantsStatus !== 'ready') {
+        setError(variantsStatus === 'error' ? VARIANTS_LOAD_ERROR : 'Las variantes aún se están cargando. Intenta de nuevo en un momento.')
+        bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
       // Descartar en silencio filas totalmente vacías (p. ej. una fila de
       // más que quedó del Enter, sin llenar)
       cleanVariants = variants.filter(v => v.label.trim() || v.sku.trim())

@@ -7,6 +7,7 @@ public/
 backend.zip
 01_categories.sql
 02_products.sql
+estructura.sql
 
 # Dependencias
 node_modules/

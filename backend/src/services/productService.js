@@ -266,31 +266,55 @@ const updateProduct = async ({ productId, updates, newImage, variants = [], user
     const reallyConvertingToVariable = updates.isVariable === true  && !locked.is_variable;
     const reallyConvertingToSimple   = updates.isVariable === false && Boolean(locked.is_variable);
 
-    // 1. Upsert de variantes PRIMERO
+    // 1. Upsert de variantes PRIMERO — así, si estamos convirtiendo a variable,
+    //    ya existe el variant_id destino antes de migrar el stock.
+    const payloadIds = variants.filter(v => v.variant_id).map(v => Number(v.variant_id));
+    const keepIds = []; // las que siguen activas: existentes, nuevas y reutilizadas
     let firstNewVariantId = null;
-    const keepIds = []; // existentes + recién insertadas
 
     for (const v of variants) {
-      if (!v.label?.trim()) throw new ValidationError('Cada variante debe tener una etiqueta');
+      const label = v.label?.trim();
+      if (!label) throw new ValidationError('Cada variante debe tener una etiqueta');
       const vSku = normalizeSku(v.sku);
 
       if (v.variant_id) {
         await conn.query(
           'UPDATE product_variants SET label = ?, sku = ? WHERE variant_id = ? AND product_id = ?',
-          [v.label.trim(), vSku, v.variant_id, productId]
+          [label, vSku, v.variant_id, productId]
         );
-        keepIds.push(v.variant_id);
+        keepIds.push(Number(v.variant_id));
+        continue;
+      }
+
+      // La etiqueta es única por producto, también entre las inactivas: si ya
+      // hay una variante con ella que no viene en el payload (se borró antes o
+      // en esta misma edición), se reutiliza y conserva su stock e historial.
+      // Si sí viene, es una etiqueta repetida y el INSERT choca (409).
+      const [[sameLabel]] = await conn.query(
+        'SELECT variant_id FROM product_variants WHERE product_id = ? AND label = ?',
+        [productId, label]
+      );
+      let variantId;
+      if (sameLabel && !payloadIds.includes(sameLabel.variant_id) && !keepIds.includes(sameLabel.variant_id)) {
+        variantId = sameLabel.variant_id;
+        await conn.query(
+          'UPDATE product_variants SET label = ?, sku = ?, is_active = 1 WHERE variant_id = ?',
+          [label, vSku, variantId]
+        );
       } else {
         const [vResult] = await conn.query(
           'INSERT INTO product_variants (product_id, sku, label) VALUES (?, ?, ?)',
-          [productId, vSku, v.label.trim()]
+          [productId, vSku, label]
         );
-        keepIds.push(vResult.insertId);
-        if (firstNewVariantId === null) firstNewVariantId = vResult.insertId;
+        variantId = vResult.insertId;
       }
+      keepIds.push(variantId);
+      if (firstNewVariantId === null) firstNewVariantId = variantId;
     }
 
-    // 1.b Desactivar las variantes que el usuario borró en el modal
+    // 1.b Desactivar las variantes que el usuario borró en el modal: las que no
+    //     quedaron en keepIds. No aplica si estamos convirtiendo a simple: ese
+    //     caso ya desactiva TODAS las variantes más abajo.
     if (!reallyConvertingToSimple) {
       if (keepIds.length > 0) {
         await conn.query(

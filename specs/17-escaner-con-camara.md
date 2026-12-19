@@ -2,7 +2,7 @@
 
 | Estado | Fecha de creación | Última actualización |
 |---|---|---|
-| **Lista** | 2026-12-07 | 2026-12-07 |
+| **Terminada** | 2026-12-07 | 2026-12-07 |
 
 ## Objetivo
 

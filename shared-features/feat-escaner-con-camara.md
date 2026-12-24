@@ -2,7 +2,7 @@
 
 | Estado | Tipo | Origen | Destino | Commit origen | Fecha |
 |---|---|---|---|---|---|
-| **Borrador** | feat | smallposv2 | smallpos-saas | Commit de la spec 17 | 2026-12-07 |
+| **Implementada** | feat | smallposv2 | smallpos-saas | Commit de la spec 17 | 2026-12-07 |
 
 ## Resumen
 
@@ -77,7 +77,21 @@ En celular o tablet casi nunca hay lector físico, así que había que escribir 
 
 ## Criterios de aceptación
 
-_Se llenan después de implementar en smallpos-saas._
+Implementada en smallpos-saas (hoy YoVendo) con la Spec 40 (`specs/40-scan-with-camera-payment-methods-csv.md`), terminada el 2026-12-10. La evidencia de cada punto está en esa spec.
+
+- [x] En el celular, el POS, Compras, Existencias, Traspasos, el ajuste masivo y Productos tienen el botón de escanear, y en la computadora no.
+- [x] Un código aceptado hace lo mismo que escribirlo y presionar Enter, sin repetirse.
+- [x] Solo se acepta el código del recuadro, leído igual dos veces seguidas. También lee QR.
+- [x] El SKU del producto y el de cada variante se llenan con la cámara.
+- [x] La cámara funciona en el celular con HTTPS en local.
+- [x] El usuario lo revisó en el celular, y los tests del backend y del frontend pasan.
+
+**Diferencias con smallposv2:**
+- **Dónde está:** no se agregó en Valuación, Rotación ni Productos vendidos. La Spec 40 dejó fuera los buscadores de Ventas, Devoluciones y Reportes.
+- **Cuándo aparece:** en dispositivos táctiles (`pointer: coarse`) con cámara, no por el ancho de la pantalla.
+- **Lectura:** el mismo código se ignora durante 2 s, no 1.5 s; también lee EAN-8, y hay zoom si el celular lo tiene.
+- **UPC:** si no encuentra el código, prueba sus otras formas (con o sin el 0 inicial, y el UPC-E expandido).
+- **Ajuste masivo y Traspaso:** leer un producto que ya está en la lista le suma 1, en lugar de avisar que ya está.
 
 ## Notas para portar a smallpos-saas
 

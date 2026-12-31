@@ -9,6 +9,7 @@ const { createGit } = require('./git');
 const { repoProblems } = require('./checks');
 const { stream, npmArgs } = require('./exec');
 const { createPackage, staleWorkDirs } = require('./package');
+const { buildWeb } = require('./webBuild');
 const { buildSummary, productionChanges, newMigrations } = require('./summary');
 const { REPO, DEPLOY, CONFIG, serverText, runCommand, connect } = require('./command');
 const { SIDES, firstDeployExtras, buildPlan, countFiles } = require('./serverFiles');
@@ -56,13 +57,10 @@ const prepare = (log, now) => {
 
   log.step('Paquete');
   const id = releaseId(now, head);
-  const vite = path.join(REPO, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js');
-  const buildWeb = (outDir) => {
-    if (!stream(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], { cwd: path.join(REPO, 'frontend') })) {
-      throw new DeployError('Falló la compilación del frontend.');
-    }
-  };
-  const pkg = createPackage({ git, commit: head, releaseId: id, workDir: path.join(WORK_ROOT, id), buildWeb });
+  const pkg = createPackage({
+    git, commit: head, releaseId: id, workDir: path.join(WORK_ROOT, id),
+    buildWeb: (outDir) => buildWeb(path.join(REPO, 'frontend'), outDir),
+  });
   log.ok(`${path.relative(REPO, pkg.file)}: ${pkg.manifest.app.length} archivos del backend y ${pkg.manifest.web.length} del frontend, ${sizeText(pkg.size)}`);
   for (const old of staleWorkDirs(fs.readdirSync(WORK_ROOT), KEEP_LOCAL_PACKAGES)) {
     fs.rmSync(path.join(WORK_ROOT, old), { recursive: true, force: true });

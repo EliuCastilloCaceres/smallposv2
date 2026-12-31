@@ -10,8 +10,9 @@ const capture = (cmd, args, { cwd } = {}) =>
   execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
     .trimEnd();
 
-// Corre un programa mostrando su salida; true si terminó bien
-const stream = (cmd, args, { cwd } = {}) => spawnSync(cmd, args, { cwd, stdio: 'inherit' }).status === 0;
+// Corre un programa mostrando su salida; true si terminó bien. Sin env, con el
+// ambiente de este proceso.
+const stream = (cmd, args, { cwd, env } = {}) => spawnSync(cmd, args, { cwd, env, stdio: 'inherit' }).status === 0;
 
 // En Windows, el tar del sistema (bsdtar): el de Git Bash toma "C:" como
 // un servidor remoto y comprime con un gzip que no siempre está

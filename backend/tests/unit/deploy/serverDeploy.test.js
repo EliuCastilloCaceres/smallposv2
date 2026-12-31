@@ -1,7 +1,8 @@
 // tests/unit/deploy/serverDeploy.test.js
 // Los pasos del despliegue en el servidor y en qué orden, con un servidor de
 // mentira que solo anota lo que se le pide (spec 20, T3).
-const { createServerDeploy, backupIdOf } = require('../../../../deploy/lib/serverDeploy');
+const { createServerDeploy } = require('../../../../deploy/lib/serverDeploy');
+const { backupIdOf } = require('../../../../deploy/lib/serverSteps');
 const { buildPlan } = require('../../../../deploy/lib/serverFiles');
 const { DeployError } = require('../../../../deploy/lib/errors');
 
@@ -65,7 +66,8 @@ describe('a deploy that goes well', () => {
     expect(args.backup_db).toEqual([BACKUP]);
     expect(args.install_files.slice(0, 5)).toEqual([MANIFEST.releaseId, MANIFEST.app, ['index.html'], ['old.js'], []]);
     expect(JSON.parse(args.install_files[5]).status).toBe('installing');
-    expect(JSON.parse(args.finish[0])).toEqual({ ...MANIFEST, status: 'ok' });
+    // Con el respaldo de lo que había, para "npm run rollback"
+    expect(JSON.parse(args.finish[0])).toEqual({ ...MANIFEST, status: 'ok', backup: BACKUP });
     expect(args.tag).toEqual(['prod-20261231-1405', NEW]);
     expect(args.add_history[0]).toMatch(new RegExp(`^\\d{8}-\\d{4}\\t${MANIFEST.releaseId}\\t${NEW}\\tok$`));
   });
@@ -122,7 +124,7 @@ describe('a deploy that fails before changing anything', () => {
 });
 
 describe('a deploy that fails after changing something', () => {
-  const UNDO = ['restore_code', 'restart_app', 'health', 'add_history'];
+  const UNDO = ['restore_code', 'restart_app', 'health', 'finish', 'add_history'];
 
   it('goes back to the previous code when the check fails, and never restores the database', async () => {
     const { steps, args, error, expected } = await run({ health: ['la app respondió 500', null] });
@@ -130,7 +132,9 @@ describe('a deploy that fails after changing something', () => {
     expect(steps).toEqual([...BEFORE, 'install_files', 'restart_app', 'health', ...UNDO]);
     expect(expected).toEqual([NEW, OLD]);
     expect(args.restore_code.slice(0, 3)).toEqual([BACKUP, ['new.js'], []]);
-    expect(JSON.parse(args.restore_code[3])).toEqual(CURRENT);
+    // La lista de antes vuelve solo cuando la versión anterior ya funciona
+    expect(JSON.parse(args.restore_code[3])).toMatchObject({ status: 'installing', backup: BACKUP });
+    expect(JSON.parse(args.finish[0])).toEqual(CURRENT);
     expect(args.add_history[0]).toContain('fallo');
     expect(error.message).toBe('La comprobación falló: la app respondió 500.');
     expect(error.state).toContain('Producción regresó a la versión anterior y funciona.');
@@ -149,20 +153,24 @@ describe('a deploy that fails after changing something', () => {
 
   it('installs again the previous dependencies if they had changed', async () => {
     const { steps } = await run({ manifest: { ...MANIFEST, lock: 'other' }, health: ['x', null] });
-    expect(steps.slice(-5)).toEqual(['restore_code', 'install_modules', 'restart_app', 'health', 'add_history']);
+    expect(steps.slice(-6)).toEqual(['restore_code', 'install_modules', 'restart_app', 'health', 'finish', 'add_history']);
   });
 
   it('in the first deploy, leaves no list and accepts a version without /api/health', async () => {
     const server = { ...SERVER, release: null, current: null, files: { app: ['app.js'], web: ['index.html'] } };
     const { args, expected } = await run({ server, health: ['x', null] });
-    expect(args.restore_code).toEqual(['20261231-1405-inicial', ['RELEASE', 'new.js'], [], '']);
+    expect(args.restore_code.slice(0, 3)).toEqual(['20261231-1405-inicial', ['RELEASE', 'new.js'], []]);
+    expect(args.finish).toEqual(['']);
     expect(expected).toEqual([NEW, null]);
   });
 
   it('says that production may be broken when it cannot go back', async () => {
-    const { error } = await run({ health: ['x'], fail: { restore_code: 'sin conexión' } });
+    const { steps, error } = await run({ health: ['x'], fail: { restore_code: 'sin conexión' } });
     expect(error.message).toContain('No se pudo regresar solo a la versión anterior. Código anterior: sin conexión');
     expect(error.state).toContain('Producción pudo quedar a medias');
+    expect(error.state).toContain('  npm run rollback\n');
+    // Sin "finish", la lista sigue diciendo que quedó a medias
+    expect(steps).not.toContain('finish');
     expect(error.state).toContain(`~/deploy/backups/code/${BACKUP}`);
   });
 });

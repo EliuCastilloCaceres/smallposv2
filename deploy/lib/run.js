@@ -10,22 +10,18 @@ const { repoProblems } = require('./checks');
 const { stream, npmArgs } = require('./exec');
 const { createPackage, staleWorkDirs } = require('./package');
 const { buildSummary, productionChanges, newMigrations } = require('./summary');
-const { createRemote } = require('./remote');
-const { SIDES, parseInspect, firstDeployExtras, buildPlan, countFiles } = require('./serverFiles');
+const { REPO, DEPLOY, CONFIG, serverText, runCommand, connect } = require('./command');
+const { SIDES, firstDeployExtras, buildPlan, countFiles } = require('./serverFiles');
 const { createServerDeploy } = require('./serverDeploy');
 const { waitForHealth } = require('./health');
 const { createPrompter } = require('./prompt');
-const { stamp, releaseId } = require('./release');
-const { createLogger } = require('./log');
+const { releaseId } = require('./release');
 const { DeployError } = require('./errors');
 
-const REPO      = path.resolve(__dirname, '../..');
-const DEPLOY    = path.join(REPO, 'deploy');
 const WORK_ROOT = path.join(DEPLOY, '.work');
 const KEEP_LOCAL_PACKAGES = 3;
 
 const sizeText = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
-const serverText = (config) => `${config.user}@${config.host} (puerto ${config.port})`;
 
 const runTests = (log, side) => {
   const { cmd, args } = npmArgs(['test']);
@@ -38,7 +34,7 @@ const runTests = (log, side) => {
 
 const prepare = (log, now) => {
   log.step('Configuración');
-  const config = loadConfig(path.join(DEPLOY, 'config.json'));
+  const config = loadConfig(CONFIG);
   log.ok(serverText(config));
 
   log.step('Repositorio');
@@ -118,13 +114,10 @@ const askExtras = async (log, prompter, config, server, manifest) => {
   };
 };
 
-const deploy = async (log, now) => {
+const deploy = async ({ log, now }) => {
   const { config, git, head, pkg } = prepare(log, now);
 
-  log.step('Servidor');
-  const remote = createRemote(config);
-  const server = parseInspect(remote.run('Revisión del servidor', 'inspect'));
-  log.ok('conexión, programas y base');
+  const { remote, server } = connect(log, config);
 
   const prompter = createPrompter();
   let plan;
@@ -143,25 +136,8 @@ const deploy = async (log, now) => {
   const deployToServer = createServerDeploy({ log, remote, git, waitForHealth, config, now });
   await deployToServer({ pkg, server, plan });
   log.step(`Listo: ${head.slice(0, 7)} está en producción`);
-  log.info(`   Registro: ${path.relative(REPO, log.file)}`);
 };
 
-const runDeploy = async () => {
-  const now = new Date();
-  const log = createLogger(path.join(DEPLOY, 'logs', `${stamp(now)}-deploy.log`));
-  try {
-    await deploy(log, now);
-  } catch (err) {
-    if (err instanceof DeployError) {
-      log.error(err.message);
-      if (err.hint) log.info(`   ${err.hint}`);
-    } else {
-      log.error(`Falla inesperada: ${err.stack ?? err}`);
-    }
-    log.info(`\n${err.state ?? 'El servidor no se tocó.'}`);
-    log.info(`   Registro: ${path.relative(REPO, log.file)}`);
-    process.exitCode = 1;
-  }
-};
+const runDeploy = () => runCommand('deploy', deploy);
 
 module.exports = { runDeploy };

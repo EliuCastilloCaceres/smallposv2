@@ -44,6 +44,7 @@ describe('createRemote', () => {
 
   it('gives the message of the step, without the warnings of ssh', () => {
     expect(cleanError('** WARNING: x\r\n\nFalló algo\n')).toBe('Falló algo');
+    expect(cleanError('WARNING: option --ssl-verify-server-cert is disabled, because of x\nFalló algo')).toBe('Falló algo');
     expect(errorOf({ status: 1, stderr: '** WARNING: x\nFalló el respaldo.' }).message).toBe('Paso: Falló el respaldo.');
     expect(errorOf({ status: 2 }).message).toBe('Paso: terminó con el código 2');
   });

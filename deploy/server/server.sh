@@ -1,6 +1,6 @@
 # deploy/server/server.sh
 # Lo que el despliegue corre en el servidor (specs/20-despliegue-con-un-comando.md,
-# requisitos 7 a 15). No se instala allá: lib/remote.js lo manda por SSH en cada
+# requisitos 7 a 18). No se instala allá: lib/remote.js lo manda por SSH en cada
 # paso, con las variables de la configuración antes y la función que toca al
 # final. Qué archivos se ponen, se borran o se respaldan lo decide la PC
 # (lib/serverFiles.js); aquí solo se vuelve a revisar que ninguno sea de los
@@ -164,7 +164,7 @@ receive_package() {
 # backup_code <id> <lista app> <lista web> <meta.json>
 backup_code() {
   local final="$DEPLOY_DIR/backups/code/$1" part="$DEPLOY_DIR/backups/code/$1.part"
-  [ ! -e "$final" ] || fail "Ya existe un respaldo del código con el nombre $1."
+  [ ! -e "$final" ] || fail "Ya existe un respaldo del código con el nombre $1. Espera un minuto y vuelve a intentarlo."
   rm -rf -- "$part"
   mkdir "$part"
   printf '%s\n' "$2" | sed '/^$/d' | tar -C "$APP" --no-recursion --verbatim-files-from -czf "$part/app.tgz" -T -
@@ -175,11 +175,14 @@ backup_code() {
   du -sh "$final" | cut -f1
 }
 
+# mariadb-dump escribe esta línea solo si llegó al final
+complete_dump() { gzip -dc "$1" | tail -n 1 | grep -q '^-- Dump completed'; }
+
 # backup_db <id>
 backup_db() {
   local final="$DEPLOY_DIR/backups/db/$1.sql.gz"
   local part="$final.part"
-  [ ! -e "$final" ] || fail "Ya existe un respaldo de la base con el nombre $1."
+  [ ! -e "$final" ] || fail "Ya existe un respaldo de la base con el nombre $1. Espera un minuto y vuelve a intentarlo."
   load_db_vars
   # El respaldo tiene los datos del negocio: solo lo lee el dueño de la cuenta
   if ! (umask 077; with_db mariadb-dump --single-transaction --quick --no-tablespaces --hex-blob \
@@ -187,8 +190,7 @@ backup_db() {
     rm -f -- "$part"
     fail "Falló el respaldo de la base $DB_NAME."
   fi
-  # mariadb-dump escribe esta línea solo si llegó al final
-  if ! gzip -dc "$part" | tail -n 1 | grep -q '^-- Dump completed'; then
+  if ! complete_dump "$part"; then
     rm -f -- "$part"
     fail "El respaldo de la base $DB_NAME quedó incompleto."
   fi
@@ -210,16 +212,38 @@ install_files() {
   delete_files "$WEB" "$5"
 }
 
-# restore_code <id> <borrar app> <borrar web> <current.json>
+# restore_code <id> <borrar app> <borrar web> <current.json mientras se regresa>
 restore_code() {
   local backup="$DEPLOY_DIR/backups/code/$1"
   [ -f "$backup/meta.json" ] || fail "No existe el respaldo del código $1."
   assert_safe app "$2"; assert_safe web "$3"
+  write_current "$4"
   tar -xpzf "$backup/app.tgz" -C "$APP"
   tar -xpzf "$backup/web.tgz" -C "$WEB"
   delete_files "$APP" "$2"
   delete_files "$WEB" "$3"
-  write_current "$4"
+}
+
+# load_dump <archivo>: deja la base igual al respaldo. Borra antes todas las
+# tablas, porque el respaldo no quita las que se crearon después de él.
+load_dump() {
+  local drops
+  drops=$(with_db mariadb -N -e "
+    SELECT CONCAT('DROP ', IF(table_type = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \`', table_name, '\`;')
+    FROM information_schema.tables WHERE table_schema = DATABASE()" "$DB_NAME") || return 1
+  { echo 'SET FOREIGN_KEY_CHECKS = 0;'; printf '%s\n' "$drops"; gzip -dc "$1"; } \
+    | with_db mariadb --default-character-set=utf8mb4 "$DB_NAME"
+}
+
+# restore_db <id> <id del respaldo de la base como está>
+restore_db() {
+  local dump="$DEPLOY_DIR/backups/db/$1.sql.gz" before="$DEPLOY_DIR/backups/db/$2.sql.gz"
+  { [ -f "$dump" ] && complete_dump "$dump"; } || fail "El respaldo de la base $1 no existe o está dañado. La base no cambió."
+  { [ -f "$before" ] && complete_dump "$before"; } || fail "No está el respaldo de la base como está. La base no cambió."
+  load_db_vars
+  if load_dump "$dump"; then return 0; fi
+  if load_dump "$before"; then fail "No se pudo restaurar el respaldo $1. La base quedó como estaba."; fi
+  fail "No se pudo restaurar el respaldo $1, y la base quedó a medias."
 }
 
 install_modules() { selector install-modules --skip-web-check; }
@@ -232,7 +256,7 @@ delete_extras() {
   delete_files "$WEB" "$2"
 }
 
-# finish <current.json>
+# finish <current.json>: vacío si queda la versión de antes del primer despliegue
 finish() {
   write_current "$1"
   rm -rf -- "$DEPLOY_DIR/incoming"
@@ -245,6 +269,19 @@ list_saved() {
   find "$DEPLOY_DIR/backups/code" -mindepth 1 -maxdepth 1 -type d ! -name '*.part' -printf 'code\t%f\n'
   find "$DEPLOY_DIR/backups/db" -maxdepth 1 -type f -name '*.sql.gz' -printf 'db\t%f\n' | sed 's/\.sql\.gz$//'
   find "$DEPLOY_DIR/packages" -maxdepth 1 -type f -name '*.tgz' -printf 'package\t%f\n' | sed 's/\.tgz$//'
+}
+
+# Para "npm run rollback": "code<TAB>id<TAB>suma de package-lock.json<TAB>meta.json
+# en base64" y "db<TAB>id<TAB>tamaño"
+list_backups() {
+  local dir
+  [ -d "$DEPLOY_DIR/backups" ] || return 0
+  for dir in "$DEPLOY_DIR"/backups/code/*; do
+    if [[ "$dir" == *.part ]] || [ ! -f "$dir/meta.json" ]; then continue; fi
+    printf 'code\t%s\t%s\t%s\n' "$(basename "$dir")" \
+      "$(tar -xOzf "$dir/app.tgz" package-lock.json | sha256sum | cut -d' ' -f1)" "$(base64 -w0 "$dir/meta.json")"
+  done
+  find "$DEPLOY_DIR/backups/db" -maxdepth 1 -type f -name '*.sql.gz' -printf '%f\t%s\n' | sed 's/\.sql\.gz\t/\t/; s/^/db\t/'
 }
 
 # prune <code> <db> <package>: borra esos respaldos y paquetes, por su nombre

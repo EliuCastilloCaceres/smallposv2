@@ -47,9 +47,10 @@ const buildScript = (config, fn, args = [], serverScript = fs.readFileSync(SERVE
   '',
 ].join('\n');
 
-// Lo que dijo el servidor, sin los avisos de ssh ("** WARNING: …")
-const cleanError = (stderr) =>
-  (stderr ?? '').split(/\r?\n/).filter(l => l.trim() !== '' && !l.startsWith('** ')).join('\n').trim();
+// Lo que dijo el servidor, sin los avisos de ssh ("** WARNING: …") ni el de
+// MariaDB sobre el certificado de una conexión local
+const NOISE = /^(\*\* |WARNING: option --ssl-verify-server-cert)|^\s*$/;
+const cleanError = (stderr) => (stderr ?? '').split(/\r?\n/).filter(l => !NOISE.test(l)).join('\n').trim();
 
 const connectionHint = (message, { host, port, user }) => {
   if (/Permission denied/i.test(message)) return 'El servidor no aceptó la llave SSH: revisa que esté autorizada en cPanel (SSH Access).';

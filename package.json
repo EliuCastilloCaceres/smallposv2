@@ -7,7 +7,8 @@
     "dev:back": "npm run dev --prefix backend",
     "dev:front": "npm run dev --prefix frontend",
     "dev": "concurrently --names \"BACK,FRONT\" --prefix-colors \"blue,green\" \"npm run dev:back\" \"npm run dev:front\"",
-    "deploy": "node deploy/deploy.js"
+    "deploy": "node deploy/deploy.js",
+    "rollback": "node deploy/rollback.js"
   },
   "repository": {
     "type": "git",

@@ -4,7 +4,7 @@ const {
   selectAppFiles, forbiddenFiles, reachesProduction,
 } = require('../../../../deploy/lib/packageFiles');
 const {
-  parseChange, productionChanges, newMigrations, lockChanged, buildSummary,
+  parseChange, productionChanges, newMigrations, buildSummary,
 } = require('../../../../deploy/lib/summary');
 const { staleWorkDirs } = require('../../../../deploy/lib/package');
 
@@ -64,10 +64,8 @@ describe('changes between commits', () => {
     ]);
   });
 
-  it('finds the new migrations, in order, and the change of dependencies', () => {
+  it('finds the new migrations, in order', () => {
     expect(newMigrations(LINES)).toEqual(['020-add-y.sql', '021-add-x.sql']);
-    expect(lockChanged(LINES)).toBe(false);
-    expect(lockChanged(['M\tbackend/package-lock.json'])).toBe(true);
   });
 });
 

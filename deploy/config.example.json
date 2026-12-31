@@ -1,7 +1,8 @@
 // Copia este archivo a deploy/config.json, que git ignora, y llena los
 // datos de tu servidor. Las líneas que empiezan con // son comentarios.
 // Nunca pongas contraseñas: la conexión es con la llave SSH, y las
-// credenciales de la base se leen en el servidor, del .env de la app.
+// credenciales de la base se leen en el servidor, de las variables de la app
+// en cPanel.
 {
   // Dominio o IP del servidor
   "host": "midominio.com",

@@ -5,6 +5,7 @@
 const fs   = require('fs');
 const os   = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { createGit } = require('../../../../deploy/lib/git');
 const { createPackage } = require('../../../../deploy/lib/package');
@@ -101,6 +102,12 @@ describe('createPackage', () => {
     expect(manifest.app).toEqual(filesIn(path.join(extracted, 'app')));
     expect(manifest.web).toEqual(['assets/index-abc.js', 'index.html']);
     expect(pkg.manifest).toEqual(manifest);
+  });
+
+  it('gives the checksums of the package and of its package-lock.json', () => {
+    const sha256 = (content) => crypto.createHash('sha256').update(content).digest('hex');
+    expect(pkg.manifest.lock).toBe(sha256(COMMITTED['backend/package-lock.json']));
+    expect(pkg.sha256).toBe(sha256(fs.readFileSync(pkg.file)));
   });
 
   it('leaves only the .tgz in its folder', () => {

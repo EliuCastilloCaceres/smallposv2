@@ -20,8 +20,6 @@ const productionChanges = (lines) =>
 const newMigrations = (lines) =>
   lines.map(parseChange).filter(c => c.status === 'nuevo' && MIGRATION.test(c.file)).map(c => c.file.split('/').pop()).sort();
 
-const lockChanged = (lines) => lines.map(parseChange).some(c => c.file === 'backend/package-lock.json');
-
 const short = (commit) => commit.slice(0, 7);
 
 const list = (items) => [
@@ -62,4 +60,4 @@ const buildSummary = ({ server, production, target, commits, changes, migrations
   return out.join('\n');
 };
 
-module.exports = { parseChange, productionChanges, newMigrations, lockChanged, buildSummary };
+module.exports = { parseChange, productionChanges, newMigrations, buildSummary };

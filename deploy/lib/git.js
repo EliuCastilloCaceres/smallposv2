@@ -28,6 +28,8 @@ const createGit = (repoRoot) => ({
   changes:    (from, to) => lines(git(repoRoot, ['diff', '--name-status', from, to])),
   // Archivos de una carpeta en un commit, con su ruta completa
   files:      (commit, dir) => lines(git(repoRoot, ['ls-tree', '-r', '--name-only', commit, '--', dir])),
+  tag:        (name, commit) => git(repoRoot, ['tag', name, commit]),
+  pushTag:    (name) => git(repoRoot, ['push', '--quiet', 'origin', `refs/tags/${name}`]),
   // tar con esos archivos del commit, con los saltos de línea de Linux
   archive:    (commit, out, paths) =>
     git(repoRoot, ['-c', 'core.autocrlf=false', 'archive', '--format=tar', '-o', out, commit, '--', ...paths]),

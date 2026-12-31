@@ -2,13 +2,13 @@
 
 | Estado | Fecha de creación | Última actualización |
 |---|---|---|
-| **Lista** | 2026-12-23 | 2026-12-30 |
+| **Lista** | 2026-12-23 | 2026-12-31 |
 
 ## Objetivo
 
 Hoy el despliegue a producción es manual: se compila el frontend, se comprimen `backend` y `frontend/dist`, se suben al servidor y se descomprimen. Producción está en un shared hosting de Namecheap, con cPanel y acceso SSH. Esto trae varios problemas:
 - **No se sabe qué cambió**, así que se suben las carpetas completas por si acaso, y aun así se puede olvidar algo.
-- **Reemplazar la carpeta del backend puede borrar o pisar lo que solo existe en el servidor:** su `.env`, las imágenes de productos y de tickets (`backend/public/images/`) y los comprobantes de gastos y compras (`backend/storage/`).
+- **Reemplazar la carpeta del backend puede borrar o pisar lo que solo existe en el servidor:** las imágenes de productos y de tickets (`backend/public/images/`) y los comprobantes de gastos y compras (`backend/storage/`).
 - **No hay respaldo de la base** antes de que el backend aplique las migraciones al arrancar, ni una forma rápida de regresar a la versión anterior.
 - **No queda registro** de qué commit está en producción.
 
@@ -56,7 +56,7 @@ Es para quien despliega.
 1. **Datos del servidor** (host, puerto, usuario y rutas) en `deploy/config.json`, que git ignora. `deploy/config.example.json` documenta cada campo.
 2. **Sin contraseñas guardadas:**
    - la conexión es por SSH con llave;
-   - las credenciales de la base se leen en el servidor, del `.env` de la app, y nunca salen de él.
+   - las credenciales de la base se leen en el servidor, de las variables de la app en cPanel (`cloudlinux-selector get`), y nunca salen de él. Son las mismas que usa la app.
 
 ### Antes de subir (en la PC)
 3. **No toca el servidor y explica por qué** si:
@@ -75,7 +75,7 @@ Es para quien despliega.
    - los commits y los archivos que cambian;
    - las migraciones que se aplicarán;
    - si cambian las dependencias del backend (`package-lock.json`);
-   - el host y el nombre de la base que se va a respaldar, sin la contraseña. Así se confirma que el `.env` del servidor apunta a la misma base que las variables de cPanel, que son las que usa la app.
+   - el host y el nombre de la base que se va a respaldar, sin la contraseña.
 
 ### En el servidor
 7. **Respalda antes de cambiar nada**, en `~/deploy/`. Esa carpeta está fuera de la raíz web y guarda todo lo del despliegue: paquetes, respaldos, listas de archivos e historial. Respalda:
@@ -84,15 +84,17 @@ Es para quien despliega.
 
    Si un respaldo falla, el despliegue se detiene sin cambiar nada.
 8. **Nunca toca:**
-   - en la carpeta de la app: `.env`, `public/` (imágenes), `storage/` (comprobantes), `node_modules` y `tmp/`;
+   - en la carpeta de la app: `.env` (si existe), `public/` (imágenes), `storage/` (comprobantes), `node_modules`, `tmp/` y `stderr.log` (los errores de la app, que escribe el servidor);
    - en la raíz web: `.htaccess`, `api/`, `.well-known/` y `cgi-bin/`;
    - en las dos, ningún archivo que no haya puesto un despliegue.
 9. **Solo borra los archivos que puso un despliegue anterior y que ya no vienen.** Cada despliegue guarda en el servidor la lista de archivos que puso.
    - En el primero no hay lista, así que no borra nada solo: muestra los archivos que el paquete no trae (por ejemplo, los `assets` de compilaciones anteriores o zips viejos) y pregunta si se borran.
+   - Los comprimidos (zips) se preguntan aparte, con su tamaño, porque no entran en el respaldo del código: si se borran, no se recuperan. Se borran hasta que la comprobación sale bien.
    - Nunca ofrece borrar lo del requisito 8.
 10. **Dependencias:** las instala solo si cambió `package-lock.json`, como el botón "Run NPM Install" de cPanel (`cloudlinux-selector install-modules`). Nunca crea `node_modules` a mano, porque es un enlace al entorno de Node de cPanel.
 11. **Reinicia la app** como el botón "Restart" (`cloudlinux-selector restart`). Al arrancar, el backend aplica las migraciones, como hoy.
 12. **Comprueba** que `GET /api/health` responda bien, con la base respondiendo y el commit desplegado. Espera hasta 60 segundos.
+    - **Versiones sin `/api/health`** (las anteriores a esta spec): al regresar a una de ellas, basta con que la app responda su propio "Ruta no encontrada". Prueba que la app arrancó, pero no revisa la base.
 13. **Si la comprobación falla:**
     - regresa el código a la versión anterior y reinicia la app;
     - avisa qué falló;
@@ -129,25 +131,22 @@ Es para quien despliega.
 
 ## Servidor
 
-Datos del usuario, 2026-12-30. El dominio, el usuario y las rutas con el nombre de usuario solo van en `deploy/config.json`.
+Datos del usuario, 2026-12-30, confirmados por SSH el 2026-12-31 con comandos de solo lectura. El dominio, el usuario y las rutas con el nombre de usuario solo van en `deploy/config.json`.
 
 - **App de Node:** "Setup Node.js App" de cPanel (CloudLinux y Passenger):
   - Node 22 en modo Production, con `index.js` de inicio;
   - su URL es el dominio + `/api`;
   - su carpeta está en el home, fuera de la raíz web, y tiene el contenido de `backend/`.
-- **Variables de cPanel:** `APP_UTC_OFFSET`, `DB_HOST`, `DB_NAME`, `DB_PASSWORD`, `DB_PORT`, `DB_USER` y `JWT_SECRET`. En la carpeta de la app también hay un `.env`. La app usa las de cPanel, porque `dotenv` no reemplaza las variables que ya existen.
-- **Dependencias:** `node_modules` no se sube; se instala con "Run NPM Install".
+- **Variables de cPanel:** `APP_UTC_OFFSET`, `DB_HOST`, `DB_NAME`, `DB_PASSWORD`, `DB_PORT`, `DB_USER` y `JWT_SECRET`. Las da `cloudlinux-selector get --json --interpreter nodejs`, por carpeta de app. En la carpeta de la app **no hay** `.env`.
+- **Dependencias:** `node_modules` no se sube; se instala con "Run NPM Install". Es un enlace al entorno de Node de cPanel.
 - **Reinicio:** con el botón "Restart".
-- **Raíz web:** `public_html`, con el contenido de `dist` y un `.htaccess` que no está en git. Ese `.htaccess` deja pasar `/api/` a Node y manda lo demás a `index.html`.
-- **Imágenes, comprobantes y `.env`:** en la carpeta de la app.
+- **Raíz web:** `public_html`, con el contenido de `dist` y un `.htaccess` que no está en git. Ese `.htaccess` deja pasar `/api/` a Node y manda lo demás a `index.html`. Su carpeta `api/` solo tiene el `.htaccess` que cPanel creó para la app.
+- **Imágenes y comprobantes:** en la carpeta de la app, en `public/images/` y `storage/`.
+- **Otros archivos en la carpeta de la app:** `stderr.log` y dos zips de más de 250 MB cada uno.
+- **Permisos:** `public_html` es `750`, con grupo `nobody`. El despliegue no debe cambiar los permisos de las carpetas que ya existen, o el sitio deja de abrir.
+- **Programas:** `cloudlinux-selector`, `tar`, `gzip`, `sha256sum`, `python3` y `mariadb-dump` 11.4. `node` no está en el `PATH`.
+- **Versión en producción:** todavía no tiene `/api/health`.
 - **Espacio:** 1.5 GB usados de 20 GB.
-- **SSH:** no se ha usado nunca.
-- **Se confirma por SSH al empezar T3** (el usuario corre comandos de solo lectura y pega el resultado):
-  - que existen `cloudlinux-selector`, `tar` y `mariadb-dump` o `mysqldump`;
-  - qué hay en `public_html` y en la carpeta de la app;
-  - si cPanel creó la carpeta `public_html/api/` para la app.
-
-  Si algo no coincide con los requisitos 8, 10 u 11, primero se cambia esta spec.
 
 ## Tareas
 
@@ -158,7 +157,7 @@ Datos del usuario, 2026-12-30. El dominio, el usuario y las rutas con el nombre 
   - las validaciones de la configuración y del repositorio;
   - lo que entra y lo que nunca entra al paquete;
   - el resumen: las migraciones nuevas y el cambio de dependencias.
-- [ ] **T3. Despliegue en el servidor** (requisitos 7–15). Empieza con la llave SSH y la confirmación de la sección "Servidor".
+- [x] **T3. Despliegue en el servidor** (requisitos 7–15).
   — tests unitarios:
   - la lista de archivos que se borran, también en el primer despliegue;
   - lo que se conserva;
@@ -176,7 +175,7 @@ Datos del usuario, 2026-12-30. El dominio, el usuario y las rutas con el nombre 
 | # | Criterio | Evidencia |
 |---|---|---|
 | 1 | Un despliegue con cambios en el backend, en el frontend y una migración deja producción en ese commit: la migración se aplica, `/api/health` responde con el commit, y la etiqueta está en GitHub. | _(se llena al cerrar)_ |
-| 2 | Después de desplegar, las imágenes, los comprobantes, el `.env` y los archivos propios del servidor siguen idénticos (misma lista de archivos y sumas de verificación). | _(se llena al cerrar)_ |
+| 2 | Después de desplegar, las imágenes, los comprobantes y los archivos propios del servidor siguen idénticos (misma lista de archivos y sumas de verificación). | _(se llena al cerrar)_ |
 | 3 | Un archivo que se borró en git desaparece del servidor; uno que el despliegue no puso, no. | _(se llena al cerrar)_ |
 | 4 | Con cambios sin commit, con `main` distinta de `origin/main` o con un test fallando, el servidor no se toca. | _(se llena al cerrar)_ |
 | 5 | Si `/api/health` falla después de desplegar, el código regresa solo a la versión anterior y la app responde (QA en el contenedor). | _(se llena al cerrar)_ |
@@ -198,3 +197,5 @@ Datos del usuario, 2026-12-30. El dominio, el usuario y las rutas con el nombre 
 | 2026-12-30 | Se aprueba la spec: pasa a **Lista**. | Usuario |
 | 2026-12-30 | T1 terminada: `GET /api/health` con sus tests (unitarios en `tests/unit/services/healthService.test.js` e integración en `tests/integration/health.test.js`). En desarrollo responde `{"status":"ok","db":"ok","release":"dev"}`. Backend 526/526 y frontend 444/444. | — |
 | 2026-12-30 | T2 terminada: `npm run deploy` prepara el despliegue en la PC (código en `deploy/`, tests en `backend/tests/unit/deploy/`). `deploy/config.example.json` documenta cada campo con líneas de comentario `//`, que la configuración acepta. QA:<br>- en el repositorio del usuario, con cambios sin commit, se detuvo en "Repositorio" sin seguir;<br>- en un repositorio desechable con su propio "GitHub" local, pasó los tests (backend 572 y frontend 444), compiló y armó un paquete de 1.4 MB: 111 archivos del backend, sin saltos de línea de Windows, y 10 del frontend, sin `.env`, imágenes, comprobantes, tests ni `sql-init/`.<br>Backend 572/572 y frontend 444/444. | — |
+| 2026-12-31 | T3 empieza con la llave SSH y la revisión del servidor. Cambios por lo que se encontró:<br>- 2 y 6: no hay `.env`; las credenciales de la base se leen de las variables de cPanel;<br>- 8: nunca toca `stderr.log`;<br>- 9: los zips se preguntan aparte y se borran al final;<br>- 12: cómo se comprueba una versión sin `/api/health`;<br>- sección "Servidor": datos confirmados.<br>Sigue en **Lista**. | Usuario |
+| 2026-12-31 | T3 terminada: `npm run deploy` despliega en el servidor. Los pasos del servidor están en `deploy/server/server.sh`, que se manda por SSH en cada paso y no queda instalado allá. QA en un contenedor local con SSH, con las mismas versiones de bash, tar y Python que un hosting con CloudLinux 8, MariaDB 11.4, Node 22 y dobles de `cloudlinux-selector` y de Passenger:<br>- **cancelar**, o que falle el respaldo de la base: los archivos quedan idénticos;<br>- **primer despliegue** que no arranca: regresa a una versión sin `/api/health`, con los archivos idénticos;<br>- **primer despliegue** bien: borra lo aceptado, y las imágenes, los comprobantes, `.htaccess`, `api/` y los permisos quedan iguales;<br>- **segundo despliegue**, con migración, dependencias nuevas y un archivo borrado en git: todo se aplica, y los archivos que no puso un despliegue siguen ahí;<br>- **migración rota** y **conexión cortada** al instalar dependencias: regresa solo, con el código y las dependencias de antes;<br>- el respaldo de la base se restaura en otra base con las mismas sumas en todas las tablas.<br>El mensaje de falla ya menciona `npm run rollback -- --restore-db`, que llega con la T4. Falta probar los `cloudlinux-selector` `install-modules` y `restart` reales, en la T5.<br>Backend 629/629 y frontend 444/444. | — |

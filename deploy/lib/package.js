@@ -6,13 +6,16 @@
 //   manifest.json   el despliegue, su commit y la lista de archivos de cada
 //                   carpeta: con ella, el servidor sabe qué puso cada
 //                   despliegue (requisito 9)
-const fs   = require('fs');
-const path = require('path');
+const fs     = require('fs');
+const path   = require('path');
+const crypto = require('crypto');
 const { capture, tarCommand } = require('./exec');
 const { selectAppFiles, appPathspecs, forbiddenFiles } = require('./packageFiles');
 const { DeployError } = require('./errors');
 
 const MAX_LISTED = 10;
+
+const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 // Archivos de una carpeta, con rutas relativas y "/"
 const listFiles = (dir, base = dir) =>
@@ -28,7 +31,7 @@ const listed = (files) =>
     .join('\n');
 
 // git: el de lib/git.js. buildWeb(outDir): compila el frontend en outDir.
-// Regresa { file, manifest, size }.
+// Regresa { file, manifest, size, sha256 }.
 const createPackage = ({ git, commit, releaseId, workDir, buildWeb }) => {
   const staging = path.join(workDir, 'staging');
   const appDir  = path.join(staging, 'app');
@@ -55,14 +58,16 @@ const createPackage = ({ git, commit, releaseId, workDir, buildWeb }) => {
   const forbidden = [...forbiddenFiles(app).map(f => `app/${f}`), ...forbiddenFiles(web).map(f => `web/${f}`)];
   if (forbidden.length) throw new DeployError(`El paquete trae archivos que nunca deben subirse:\n${listed(forbidden)}`);
 
-  const manifest = { releaseId, commit, createdAt: new Date().toISOString(), app, web };
+  // lock: para saber si el siguiente despliegue cambia las dependencias
+  const lock = sha256(path.join(appDir, 'package-lock.json'));
+  const manifest = { releaseId, commit, createdAt: new Date().toISOString(), lock, app, web };
   fs.writeFileSync(path.join(staging, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
   const name = `${releaseId}.tgz`;
   capture(tarCommand(), ['-czf', name, '-C', 'staging', '.'], { cwd: workDir });
   fs.rmSync(staging, { recursive: true, force: true });
   const file = path.join(workDir, name);
-  return { file, manifest, size: fs.statSync(file).size };
+  return { file, manifest, size: fs.statSync(file).size, sha256: sha256(file) };
 };
 
 // De las carpetas de paquetes anteriores (con el nombre del despliegue, que

@@ -1,7 +1,7 @@
 // deploy/lib/run.js
-// npm run deploy (specs/20-despliegue-con-un-comando.md). Por ahora (T2), la
-// preparación en la PC: configuración, repositorio, tests, paquete y
-// resumen. La conexión al servidor llega con la T3.
+// npm run deploy (specs/20-despliegue-con-un-comando.md): la preparación en la
+// PC (configuración, repositorio, tests y paquete), el resumen con lo que hay
+// en el servidor, la confirmación y el despliegue.
 const fs   = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
@@ -9,7 +9,12 @@ const { createGit } = require('./git');
 const { repoProblems } = require('./checks');
 const { stream, npmArgs } = require('./exec');
 const { createPackage, staleWorkDirs } = require('./package');
-const { buildSummary } = require('./summary');
+const { buildSummary, productionChanges, newMigrations } = require('./summary');
+const { createRemote } = require('./remote');
+const { SIDES, parseInspect, firstDeployExtras, buildPlan, countFiles } = require('./serverFiles');
+const { createServerDeploy } = require('./serverDeploy');
+const { waitForHealth } = require('./health');
+const { createPrompter } = require('./prompt');
 const { stamp, releaseId } = require('./release');
 const { createLogger } = require('./log');
 const { DeployError } = require('./errors');
@@ -19,7 +24,8 @@ const DEPLOY    = path.join(REPO, 'deploy');
 const WORK_ROOT = path.join(DEPLOY, '.work');
 const KEEP_LOCAL_PACKAGES = 3;
 
-const sizeText = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const sizeText = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const serverText = (config) => `${config.user}@${config.host} (puerto ${config.port})`;
 
 const runTests = (log, side) => {
   const { cmd, args } = npmArgs(['test']);
@@ -33,8 +39,7 @@ const runTests = (log, side) => {
 const prepare = (log, now) => {
   log.step('Configuración');
   const config = loadConfig(path.join(DEPLOY, 'config.json'));
-  const server = `${config.user}@${config.host} (puerto ${config.port})`;
-  log.ok(server);
+  log.ok(serverText(config));
 
   log.step('Repositorio');
   const git = createGit(REPO);
@@ -67,25 +72,85 @@ const prepare = (log, now) => {
     fs.rmSync(path.join(WORK_ROOT, old), { recursive: true, force: true });
   }
 
-  log.step('Resumen');
-  // El commit de producción, sus cambios y la base se consultan en el
-  // servidor: llegan con la T3
-  log.info(buildSummary({
-    server,
-    production: null,
-    target: { commit: head, subject: git.subject(head) },
-    commits: null, changes: null, migrations: null, dependencies: null, database: null,
-  }));
-  return { config, pkg };
+  return { config, git, head, pkg };
 };
 
-const runDeploy = () => {
+// Lo que hay en producción y lo que cambia, para el resumen (requisito 6)
+const showSummary = ({ log, config, git, head, server, plan }) => {
+  const { current } = server;
+  // Sin el commit de producción en este repositorio no se puede comparar
+  const lines = current && git.hasCommit(current.commit) ? git.changes(current.commit, head) : null;
+  log.step('Resumen');
+  if (current?.status === 'installing') {
+    log.warn(`el despliegue ${current.releaseId} no terminó: producción puede estar a medias`);
+  }
+  log.info(buildSummary({
+    server: serverText(config),
+    production: current,
+    target: { commit: head, subject: git.subject(head) },
+    commits: lines && git.commits(current.commit, head),
+    changes: lines && productionChanges(lines),
+    migrations: lines && newMigrations(lines),
+    dependencies: plan.dependencies,
+    database: server.db,
+  }));
+};
+
+// Primer despliegue (requisito 9): qué se borra de lo que el paquete no trae
+const askExtras = async (log, prompter, config, server, manifest) => {
+  const extras = firstDeployExtras(server, manifest);
+  if (!extras) return null;
+  const folder = { app: config.appDir, web: config.webDir };
+  const ask = async (files, title, question) => {
+    if (countFiles(files) === 0) return null;
+    log.info(`\n${title}`);
+    for (const side of SIDES) {
+      for (const file of files[side]) log.info(`    ~/${folder[side]}/${file} (${sizeText(server.sizes[side][file])})`);
+    }
+    const yes = await prompter.confirm(question);
+    log.info(yes ? '   se van a borrar' : '   se quedan');
+    return yes ? files : null;
+  };
+  log.step('Primer despliegue: archivos del servidor que el paquete no trae');
+  return {
+    files: await ask(extras.files, 'Archivos sueltos o de versiones anteriores (quedan en el respaldo del código):', '¿Borrarlos?'),
+    archives: await ask(extras.archives, 'Comprimidos (NO entran en el respaldo: si se borran, no se recuperan):', '¿Borrarlos para siempre?'),
+  };
+};
+
+const deploy = async (log, now) => {
+  const { config, git, head, pkg } = prepare(log, now);
+
+  log.step('Servidor');
+  const remote = createRemote(config);
+  const server = parseInspect(remote.run('Revisión del servidor', 'inspect'));
+  log.ok('conexión, programas y base');
+
+  const prompter = createPrompter();
+  let plan;
+  try {
+    showSummary({ log, config, git, head, server, plan: buildPlan({ server, manifest: pkg.manifest }) });
+    const extras = await askExtras(log, prompter, config, server, pkg.manifest);
+    plan = buildPlan({ server, manifest: pkg.manifest, extras });
+    if (!await prompter.confirm(`¿Desplegar ${head.slice(0, 7)} a producción?`)) {
+      log.info('Cancelado: el servidor no se tocó.');
+      return;
+    }
+  } finally {
+    prompter.close();
+  }
+
+  const deployToServer = createServerDeploy({ log, remote, git, waitForHealth, config, now });
+  await deployToServer({ pkg, server, plan });
+  log.step(`Listo: ${head.slice(0, 7)} está en producción`);
+  log.info(`   Registro: ${path.relative(REPO, log.file)}`);
+};
+
+const runDeploy = async () => {
   const now = new Date();
   const log = createLogger(path.join(DEPLOY, 'logs', `${stamp(now)}-deploy.log`));
   try {
-    prepare(log, now);
-    log.step('Fin de la preparación');
-    log.info('Todavía no se sube nada: la conexión al servidor llega con la T3 de la spec 20.');
+    await deploy(log, now);
   } catch (err) {
     if (err instanceof DeployError) {
       log.error(err.message);
@@ -93,7 +158,7 @@ const runDeploy = () => {
     } else {
       log.error(`Falla inesperada: ${err.stack ?? err}`);
     }
-    log.info('   El servidor no se tocó.');
+    log.info(`\n${err.state ?? 'El servidor no se tocó.'}`);
     log.info(`   Registro: ${path.relative(REPO, log.file)}`);
     process.exitCode = 1;
   }

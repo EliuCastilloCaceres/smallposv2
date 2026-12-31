@@ -48,6 +48,8 @@ backend/dist/
 backend/build/
 backend/coverage/
 backend/.env
+# Commit desplegado: lo escribe el despliegue en el servidor (spec 20)
+backend/RELEASE
 backend/logs/
 backend/uploads/temp/
 # Comprobantes de gastos (privados, spec 12)
@@ -90,3 +92,8 @@ comming-soon/
 # DOCKER LOCAL (override para correr junto a smallpos-saas)
 # ============================================
 docker-compose.alt.yml
+
+# Despliegue (spec 20): datos del servidor, paquetes y registros locales
+deploy/config.json
+deploy/.work/
+deploy/logs/

@@ -31,6 +31,7 @@ const uploadRoutes        = require('./src/routes/upload_routes');
 const expenseRoutes       = require('./src/routes/expense_routes');
 const expenseCategoryRoutes = require('./src/routes/expense_category_routes');
 const purchaseRoutes      = require('./src/routes/purchase_routes');
+const healthRoutes        = require('./src/routes/health_routes');
 
 const app = express();
 
@@ -57,6 +58,7 @@ app.use('/api/receipt/images', express.static(path.join(__dirname, 'public/image
 
 app.get('/', (req, res) => res.json({ status: 'ok', message: 'SALL POS API v2' }));
 
+app.use('/api/health',         healthRoutes);         // sin sesión, para el despliegue
 app.use('/api/auth',           authRoutes);
 app.use('/api/branches',       branchRoutes);
 app.use('/api/dashboard',      dashboardRoutes);

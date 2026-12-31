@@ -1,0 +1,22 @@
+// Copia este archivo a deploy/config.json, que git ignora, y llena los
+// datos de tu servidor. Las líneas que empiezan con // son comentarios.
+// Nunca pongas contraseñas: la conexión es con la llave SSH, y las
+// credenciales de la base se leen en el servidor, del .env de la app.
+{
+  // Dominio o IP del servidor
+  "host": "midominio.com",
+  // Puerto SSH (Namecheap usa 21098)
+  "port": 21098,
+  // Usuario de cPanel
+  "user": "usuario_cpanel",
+  // Opcional: ruta de la llave privada si no es la de siempre (~/.ssh/id_ed25519)
+  // "identityFile": "C:/Users/tu_usuario/.ssh/id_ed25519",
+  // Carpeta de la app de Node, dentro del home ("Application root" en cPanel)
+  "appDir": "carpeta_de_la_app_de_node",
+  // Raíz web, dentro del home
+  "webDir": "public_html",
+  // Dirección completa de la comprobación
+  "healthUrl": "https://midominio.com/api/health",
+  // Cuántos respaldos conservar: del código y de la base
+  "keep": { "code": 5, "db": 10 }
+}

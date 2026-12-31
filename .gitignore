@@ -97,3 +97,6 @@ docker-compose.alt.yml
 deploy/config.json
 deploy/.work/
 deploy/logs/
+
+# Contexto para continuar en otra PC o sesión (lleva datos del servidor)
+/prompt.md
